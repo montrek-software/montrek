@@ -11,7 +11,7 @@ def store_in_download_registry(
     session_data: SessionDataType,
     document_name: str,
     download_type: DownloadType,
-    **kwargs: Any,
+    **_kwargs: Any,
 ) -> None:
     DownloadRegistryStorageManager(session_data).store_in_download_registry(
         document_name, download_type
