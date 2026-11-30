@@ -898,7 +898,7 @@ class TestTableElements(TestCase, TableElementTestingToolMixin):
             attr="test_value",
         )
         value = table_element.get_value(test_obj)
-        self.assertEqual(None, value)
+        self.assertEqual("", value)
 
     def test_not_implemented_table_elements(self):
         test_element = te.TableElement(name="test")

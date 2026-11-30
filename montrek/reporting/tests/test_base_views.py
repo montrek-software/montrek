@@ -196,7 +196,7 @@ class TestMontrekListView(TestCase):
         mock_view = MockMontrekListView(
             "/dummy?filter_field=field1&filter_negate=false&filter_lookup=in&filter_value=value1,value2"
         )
-        response = mock_view.get(mock_view.request)
+        mock_view.get(mock_view.request)
         self.assertNotEqual(mock_view.request.session["filter"]["/dummy"], {})
         test_list_view = MockMontrekListView("dummy?action=reset")
         response = test_list_view.get(test_list_view.request)
