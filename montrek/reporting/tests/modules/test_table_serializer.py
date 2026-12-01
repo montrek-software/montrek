@@ -217,6 +217,7 @@ class TableSerializerTestCase(TestCase):
                 "num": 0,
                 "latex_val": te.CompValues.EQUAL.value.latex_val,
                 "hover_text": "=",
+                "tone": "success",
             },
         )
 
@@ -237,5 +238,6 @@ class TableSerializerTestCase(TestCase):
                         "num": comp_value.value.num,
                         "latex_val": comp_value.value.latex_val,
                         "hover_text": comp_value.value.hover_text,
+                        "tone": comp_value.value.tone,
                     },
                 )
