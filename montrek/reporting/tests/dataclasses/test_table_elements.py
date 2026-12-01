@@ -1749,7 +1749,7 @@ class TestTableElements(TestCase, TableElementTestingToolMixin):
         self.table_element_test_assertions_from_object(
             table_element=table_element,
             test_obj=test_obj,
-            expected_format="<span></span>",
+            expected_format="",
             expected_format_latex=" &",
             expected_hover_text="None Unknown 10",
             expected_td_classes=["align-top", "text-start", "ps-1"],
@@ -1764,7 +1764,7 @@ class TestTableElements(TestCase, TableElementTestingToolMixin):
         self.table_element_test_assertions_from_object(
             table_element=table_element,
             test_obj=test_obj,
-            expected_format="<span></span>",
+            expected_format="",
             expected_format_latex=" &",
             expected_hover_text="10 Unknown None",
             expected_td_classes=["align-top", "text-start", "ps-1"],
@@ -1795,6 +1795,104 @@ class TestTableElements(TestCase, TableElementTestingToolMixin):
             expected_format_latex=te.CompValues.MUCH_LESS.value.latex_val + " &",
             expected_hover_text="8 << 10",
             expected_td_classes=["align-top", "text-start", "ps-1"],
+        )
+
+    def test_comparison_table_element__much_with_negative_comp_value(self):
+        # -5 is 400 % below -1: the relative change uses |comp_value|
+        table_element = te.ComparisonTableElement(
+            name="name", attr="value_1", comp_attr="value_2"
+        )
+
+        self.table_element_test_assertions_from_object(
+            table_element=table_element,
+            test_obj={"value_1": -5, "value_2": -1},
+            expected_format='<span class="bi bi-arrow-down-circle-fill text-danger"></span>',
+            expected_format_latex=te.CompValues.MUCH_LESS.value.latex_val + " &",
+            expected_hover_text="-5 << -1",
+            expected_td_classes=["align-top", "text-start", "ps-1"],
+        )
+        self.table_element_test_assertions_from_object(
+            table_element=table_element,
+            test_obj={"value_1": -1.1, "value_2": -1},
+            expected_format='<span class="bi bi-arrow-down-right-circle-fill text-warning"></span>',
+            expected_format_latex=te.CompValues.LESS.value.latex_val + " &",
+            expected_hover_text="-1.1 < -1",
+            expected_td_classes=["align-top", "text-start", "ps-1"],
+        )
+
+    def test_comparison_table_element__good_direction_tones(self):
+        # value_1 against comp_value 10 → 16 (>>), 12 (>), 10 (=), 8 (<), 4 (<<)
+        expected_tones = {
+            te.CompGoodDirection.STABLE: [
+                "danger",
+                "warning",
+                "success",
+                "warning",
+                "danger",
+            ],
+            te.CompGoodDirection.UP: [
+                "success",
+                "success",
+                "warning",
+                "warning",
+                "danger",
+            ],
+            te.CompGoodDirection.DOWN: [
+                "danger",
+                "warning",
+                "warning",
+                "success",
+                "success",
+            ],
+        }
+        values = [16, 12, 10, 8, 4]
+        for good_direction, tones in expected_tones.items():
+            table_element = te.ComparisonTableElement(
+                name="name",
+                attr="value_1",
+                comp_attr="value_2",
+                good_direction=good_direction,
+            )
+            for value, tone in zip(values, tones, strict=True):
+                with self.subTest(good_direction=good_direction.name, value=value):
+                    comp_data = table_element.get_value(
+                        {"value_1": value, "value_2": 10}
+                    )
+                    self.assertEqual(comp_data.tone, tone)
+                    latex_color = te.CompTone(tone).latex_color
+                    self.assertIn(f"\\fill[{latex_color}]", comp_data.latex_val)
+
+    def test_comparison_table_element__good_direction_up(self):
+        table_element = te.ComparisonTableElement(
+            name="name",
+            attr="value_1",
+            comp_attr="value_2",
+            good_direction=te.CompGoodDirection.UP,
+        )
+
+        self.table_element_test_assertions_from_object(
+            table_element=table_element,
+            test_obj={"value_1": 16, "value_2": 10},
+            expected_format='<span class="bi bi-arrow-up-circle-fill text-success"></span>',
+            expected_format_latex=te.CompData.for_direction(
+                2, ">>", te.CompTone.SUCCESS
+            ).latex_val
+            + " &",
+            expected_hover_text="16 >> 10",
+            expected_td_classes=["align-top", "text-start", "ps-1"],
+        )
+
+    def test_comparison_table_element__good_direction_keeps_none(self):
+        table_element = te.ComparisonTableElement(
+            name="name",
+            attr="value_1",
+            comp_attr="value_2",
+            good_direction=te.CompGoodDirection.DOWN,
+        )
+
+        self.assertEqual(
+            table_element.get_value({"value_1": None, "value_2": 10}),
+            te.CompValues.NONE.value,
         )
 
     def test_comparison_table_element__comp_value_zero_greater(self):
@@ -2078,6 +2176,17 @@ class TestCompDataField(TestCase):
         self.assertIsInstance(result, te.CompData)
         self.assertEqual(result.num, -1)
         self.assertEqual(result.hover_text, "<")
+
+    def test_to_internal_value_keeps_tone(self):
+        data = {"num": 1, "latex_val": "", "hover_text": ">", "tone": "success"}
+        result = self.field.to_internal_value(data)
+        self.assertEqual(result.tone, "success")
+
+    def test_to_internal_value_without_tone_falls_back_to_stable(self):
+        """Payloads from before the tone field get the STABLE tone of their num."""
+        data = {"num": 2, "latex_val": "", "hover_text": ">>"}
+        result = self.field.to_internal_value(data)
+        self.assertEqual(result.tone, "danger")
 
     def test_to_internal_value_coerces_num_to_int(self):
         """num is coerced to int so e.g. "0" from a JSON string body still works."""

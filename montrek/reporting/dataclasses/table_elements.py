@@ -7,7 +7,7 @@ import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import Any, ClassVar, TypeVar
 from urllib.parse import quote, urlencode, urlparse
 
@@ -1358,13 +1358,6 @@ class LiveLabelTableElement(LabelTableElement, GetDottetAttrsOrArgMixin):
         return {LIVE_ROW_PARAM: self.get_row_id(obj), LIVE_SHOWN_PARAM: str(value)}
 
 
-@dataclass
-class CompData:
-    num: int
-    latex_val: str
-    hover_text: str
-
-
 def _circle_icon(color: str, angle: int) -> str:
     # Arrow drawn from straight segments; the default "->" tip is curved.
     return (
@@ -1376,33 +1369,92 @@ def _circle_icon(color: str, angle: int) -> str:
     )
 
 
+class CompTone(StrEnum):
+    """How a comparison result is judged; the value is the Bootstrap colour."""
+
+    SUCCESS = "success"
+    WARNING = "warning"
+    DANGER = "danger"
+
+    @property
+    def latex_color(self) -> str:
+        return {
+            CompTone.SUCCESS: "brightergreen",
+            CompTone.WARNING: "brighterorange",
+            CompTone.DANGER: "red",
+        }[self]
+
+
+_COMP_ARROW_ANGLES = {0: 0, 1: 45, 2: 90, -1: -45, -2: -90}
+
+
+@dataclass
+class CompData:
+    num: int
+    latex_val: str
+    hover_text: str
+    tone: str = ""
+
+    @classmethod
+    def for_direction(cls, num: int, hover_text: str, tone: CompTone) -> "CompData":
+        return cls(
+            num=num,
+            latex_val=_circle_icon(tone.latex_color, _COMP_ARROW_ANGLES[num]),
+            hover_text=hover_text,
+            tone=tone.value,
+        )
+
+
 class CompValues(Enum):
-    EQUAL = CompData(
-        num=0,
-        latex_val=_circle_icon("brightergreen", 0),
-        hover_text="=",
-    )
-    GREATER = CompData(
-        num=1,
-        latex_val=_circle_icon("brighterorange", 45),
-        hover_text=">",
-    )
-    MUCH_GREATER = CompData(
-        num=2,
-        latex_val=_circle_icon("red", 90),
-        hover_text=">>",
-    )
-    LESS = CompData(
-        num=-1,
-        latex_val=_circle_icon("brighterorange", -45),
-        hover_text="<",
-    )
-    MUCH_LESS = CompData(
-        num=-2,
-        latex_val=_circle_icon("red", -90),
-        hover_text="<<",
-    )
+    """Direction of a comparison, toned as with ``CompGoodDirection.STABLE``."""
+
+    EQUAL = CompData.for_direction(0, "=", CompTone.SUCCESS)
+    GREATER = CompData.for_direction(1, ">", CompTone.WARNING)
+    MUCH_GREATER = CompData.for_direction(2, ">>", CompTone.DANGER)
+    LESS = CompData.for_direction(-1, "<", CompTone.WARNING)
+    MUCH_LESS = CompData.for_direction(-2, "<<", CompTone.DANGER)
     NONE = CompData(num=99, latex_val="", hover_text="Unknown")
+
+
+class CompGoodDirection(Enum):
+    """Which direction of change a comparison counts as good.
+
+    STABLE: no change is good, any change is a warning, a large one a danger.
+    UP: any rise is good, no change or a small fall a warning, a large fall a
+    danger. DOWN mirrors UP.
+    """
+
+    STABLE = {
+        0: CompTone.SUCCESS,
+        1: CompTone.WARNING,
+        -1: CompTone.WARNING,
+        2: CompTone.DANGER,
+        -2: CompTone.DANGER,
+    }
+    UP = {
+        2: CompTone.SUCCESS,
+        1: CompTone.SUCCESS,
+        0: CompTone.WARNING,
+        -1: CompTone.WARNING,
+        -2: CompTone.DANGER,
+    }
+    DOWN = {
+        -2: CompTone.SUCCESS,
+        -1: CompTone.SUCCESS,
+        0: CompTone.WARNING,
+        1: CompTone.WARNING,
+        2: CompTone.DANGER,
+    }
+
+    def tone(self, num: int) -> str:
+        tone = self.value.get(num)
+        return tone.value if tone else ""
+
+    def apply(self, comp_data: CompData) -> CompData:
+        tone = self.value.get(comp_data.num)
+        if tone is None:
+            return comp_data
+        return CompData.for_direction(comp_data.num, comp_data.hover_text, tone)
 
 
 class CompDataField(serializers.Field):
@@ -1439,10 +1491,12 @@ class CompDataField(serializers.Field):
                 f"Missing required keys: {sorted(missing)}."
             )
         try:
+            num = int(data["num"])
             return CompData(
-                num=int(data["num"]),
+                num=num,
                 latex_val=data["latex_val"],
                 hover_text=data["hover_text"],
+                tone=data.get("tone") or CompGoodDirection.STABLE.tone(num),
             )
         except (TypeError, ValueError) as exc:
             raise serializers.ValidationError(str(exc)) from exc
@@ -1452,12 +1506,16 @@ class CompDataField(serializers.Field):
 class ComparisonTableElement(AttrTableElement):
     comp_attr: str = field(default="")
     round_ndigits: int = field(default=2)
+    good_direction: CompGoodDirection = field(default=CompGoodDirection.STABLE)
     field_template: ClassVar[str | None] = "comparison"
     much_comp_limit: ClassVar[float] = 0.5
     serializer_field_class: ClassVar = CompDataField
     td_classes: ClassVar[TdClassesType] = ["align-top", "text-start", "ps-1"]
 
     def get_value(self, obj: Any) -> Any:
+        return self.good_direction.apply(self._get_direction(obj))
+
+    def _get_direction(self, obj: Any) -> CompData:
         value = super().get_value(obj)
         comp_value = self._get_value_from_attr(obj, self.comp_attr)
         if pd.isna(value) or pd.isna(comp_value):
@@ -1469,7 +1527,7 @@ class ComparisonTableElement(AttrTableElement):
         is_greater = value > comp_value
         is_much = (
             comp_value == 0
-            or abs(value - comp_value) / comp_value > self.much_comp_limit
+            or abs(value - comp_value) / abs(comp_value) > self.much_comp_limit
         )
         if is_greater:
             return (
