@@ -4,157 +4,36 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Montrek is a Django-based data management platform following a **data warehouse hub-satellite architecture**. It supports report generation, async task processing, REST API, optional Keycloak/OIDC auth, and LLM integrations. The working directory for all Django commands is `montrek/` (this directory), while the Makefile lives one level up (`../Makefile`).
+Montrek is a Django-based data management platform following a **data warehouse hub-satellite architecture**. It supports report generation, async task processing, REST API, optional OIDC auth, and LLM integrations.
 
-## Commands
-
-All `make` commands must be run from the project root (`../`).
-
-### Local Development (non-Docker)
-
-```bash
-make local-init                          # Initialize pyenv virtualenv and install deps
-make local-runserver                     # Start Django dev server
-make sync-local-python-env               # Sync dependencies after requirements change
-```
-
-When running locally, start only the DB in Docker and set `DB_HOST=localhost` in `.env`:
-
-```bash
-docker compose up db -d
-python manage.py migrate
-python manage.py runserver 8000
-```
-
-### Docker
-
-```bash
-make docker-up                           # Start all containers (detached)
-make docker-down                         # Stop all containers
-make docker-restart                      # Restart containers
-make docker-logs web                     # View logs for a service
-make docker-build                        # Rebuild Docker images
-make docker-django-manage <command>      # Run Django management command in container
-```
-
-### Database
-
-```bash
-make docker-db-backup                    # Backup database
-make docker-db-restore                   # Restore database from backup
-```
-
-### Testing
-
-Don't run the full test suite during development; it is slow, and it always runs before merging. Run only the tests affected by a change: the touched app, or a specific module/class/method (e.g. `manage.py test montrek_example.tests.repositories.test_montrek_example_repository.TestCrossSatelliteFilter`). For a change in a shared foundation (e.g. `baseclasses`), also run the tests of the apps that use the changed code most directly. Don't run everything.
-
-Tests use Django's test runner with `coverage`. Run from `montrek/`:
-
-```bash
-# Run all tests
-coverage run --rcfile=.coveragerc manage.py test
-
-# Run tests for a specific app
-coverage run --rcfile=.coveragerc manage.py test <app_name>
-
-# Run tests in parallel
-coverage run --rcfile=.coveragerc manage.py test --parallel
-
-# Generate HTML coverage report
-coverage html
-```
-
-Via Docker:
-
-```bash
-make docker-django-manage test
-make docker-django-manage test <app_name>
-```
-
-### Linting & Formatting
-
-All config is in `../pyproject.toml`. Line length is 88. Migrations and settings files are excluded from linting.
-
-```bash
-ruff check .                             # Lint
-ruff check --fix .                       # Lint with auto-fix
-ruff format .                            # Format (alternative to black)
-black .                                  # Format
-mypy .                                   # Type check
-pre-commit run --all-files               # Run all pre-commit hooks manually
-```
-
-Pre-commit hooks run automatically on `git commit` and include: ruff, black, djlint (templates), bandit (security), mypy (whole project, using the local environment), plus standard checks (trailing whitespace, YAML, debug statements).
-
-Make sure that the produced code is ruff and sonarcube compliant
-
-## Code Conventions
-
-### Django ORM calls belong in repositories
-
-- Before writing any query, check whether the framework mechanics already handle the task (`receive()`, `filter_by_linked_hub()`, `add_linked_satellites_field_annotations()` with `link_satellite_filter`/`cross_satellite_filters`, `create_by_dict()`, ...).
-- If a direct Django ORM call (`Model.objects...`) is unavoidable, put it in the matching repository, or create a new repository for it. Never put one in managers, views, forms or modules.
-- If the framework almost covers the task but needs a workaround or a direct ORM call, raise it as a possible framework enhancement instead of silently working around it.
-
-### Modules are classes
-
-- Write every new module (in `modules/`, or any helper module) as a class named after the module, e.g. `mail_attachments.py` → `MailAttachments`, `storage_cleanup.py` → `StorageCleanup`; no loose module-level functions. State goes into `__init__`; helpers that need none become `@staticmethod`/`@classmethod`.
-- A resource that must be released (a temporary copy, an open handle) is a context manager class (`__enter__`/`__exit__`), not a `@contextmanager` function.
-- Exceptions: Django's function-based conventions (migrations' `RunPython` functions, function views, signal receivers, template tags), and module-level constants.
-
-### Comments
-
-- Assume the reader can read Python. Comment only when it adds understanding beyond what the code says: intent, invariants, non-obvious constraints, why an alternative doesn't work.
-- Comments describe the current state of the code, never its history. Don't explain what was changed or why it changed; that belongs in the commit message or PR.
-- Names from `mt_*` apps (classes, functions, fields) may be confidential. Never mention them in comments or docstrings of framework code (any app that isn't an `mt_*` app); use neutral examples, e.g. from `montrek_example`, instead. Code inside an `mt_*` app may reference its own classes and those of other `mt_*` apps.
+- The working directory for all Django commands is `montrek/` (this directory). The Makefile, `.env`, `docker-compose.yml`, `pyproject.toml`, `.pre-commit-config.yaml` and `CONTRIBUTION_CRITERIA.md` live one level up, in the project root (`../`).
+- `mt_*` directories inside `montrek/` are **instance apps in repositories of their own**, built on the framework. Run git, commits and pull requests inside the `mt_*` directory, not in montrek; each has its own CI. Their names may be confidential (see Comments).
 
 ## Architecture
 
-### Directory Layout
+### Layers: view → manager → repository / module
 
-```
-<project root>/          # Makefile, .env, docker-compose.yml, pyproject.toml
-└── montrek/             # Django project root (manage.py, .coveragerc)
-    ├── montrek/         # Main Django package (settings.py, urls.py, celery.py)
-    ├── baseclasses/     # Foundation: abstract models, base views, mixins, utils
-    ├── user/            # Custom user model (MontrekUser)
-    ├── reporting/       # Report generation (LaTeX, data tables, downloads)
-    ├── tasks/           # Celery task tracking models
-    ├── storage/         # File storage management
-    ├── file_upload/     # File upload handling and DownloadRegistry
-    ├── requesting/      # Request/workflow management
-    ├── mailing/         # Email utilities
-    ├── layout/          # Dashboard and UI layout configuration
-    ├── docs_framework/  # Dynamic documentation pages
-    ├── montrek_docs/    # Built-in help/documentation
-    ├── info/            # Metadata and download registry storage
-    ├── code_generation/ # Automatic code generation from templates
-    ├── data_import/     # Data import utilities and API integrations
-    ├── rest_api/        # REST API endpoints (JWT via SimpleJWT)
-    ├── middleware/      # LoginRequired, PermissionError, MontrekError middleware
-    ├── testing/         # Shared test utilities, base test cases, decorators
-    └── montrek_example/ # Example app demonstrating framework patterns
-```
+A request flows through the layers in one direction:
 
-### App Discovery
+- **Views** handle the HTTP side: forms, redirects, templates, permissions. They call a manager (`self.manager`, or another manager they create), never a repository directly, and show the manager's `messages` with `show_messages()`.
+- **Managers** hold the business logic: rules, state changes, transactions, and calls into other managers (e.g. `MailingManager`). They read and write through repositories and use modules for computations. They report to the user through `self.messages` (`MontrekMessage*`), not `django.contrib.messages`, and never touch the HTTP request.
+- **Repositories** hold every query (see below).
+- **Modules** (`modules/`) are self-contained helpers for a manager or a view: formatting, parsing, comparisons, file handling. They get their data passed in. They import no managers, repositories or views, and have no transactions or messages. A module that needs to read or write the database is a manager.
 
-`settings.py` auto-discovers Django apps by recursively scanning `BASE_DIR` for directories containing `apps.py`. Apps do **not** need to be manually registered in `INSTALLED_APPS` — they are picked up automatically via `get_montrek_extension_apps()`. Exception: `TEST_ONLY_APPS` (`montrek_example`, and `baseclasses.testing` / `data_import.testing` with the framework's test models) are installed only under `manage.py test` and `makemigrations`, or with `ADD_TEST_ONLY_APPS` (default `DEBUG`), so their tables stay out of production databases.
-
-URL routing in `montrek/urls.py` similarly auto-discovers and includes each app's `urls.py`.
+Dependencies only point down the list: a manager never imports a view, and a module imports none of the layers above it. When a manager needs something only the view layer has (e.g. saving a form through a view), the view passes it in as a callable. A circular import between the layers is a sign that something sits in the wrong one.
 
 ### Model Architecture (Hub-Satellite)
 
 All domain models inherit from abstract base classes in `baseclasses/models.py`:
 
-- **`MontrekHubABC`** (`TimeStampMixin` + `StateMixin` + `UserMixin`): Hub facts with timestamps, state validity period (`state_date_start`/`state_date_end`), and `created_by` user link.
-- **`MontrekSatelliteABC`**: Satellite records that track slowly changing dimensions, linked back to a hub via `HubForeignKey`.
-- **`TimeStampMixin`**: Adds `created_at` / `updated_at`.
-- **`StateMixin`**: Adds `state_date_start`, `state_date_end`, `comment` for temporal validity.
-- **`AlertMixin`**: Adds `alert_level` and `alert_message` for status tracking.
+- **`MontrekHubABC`** (`TimeStampMixin` + `StateMixin` + `UserMixin`): the identity of a domain object, with timestamps, state validity period (`state_date_start`/`state_date_end`) and the `created_by` user. Mutable attributes never go on the hub.
+- **Satellites** hold the attributes, linked to the hub via `HubForeignKey`; every change is a new version. `MontrekSatelliteABC` for static attributes, `MontrekTimeSeriesSatelliteABC` for values per value date, `MontrekTypeSatelliteABC` for type tables. Each satellite declares `identifier_fields`, the fields that identify a version's object (e.g. `["hub_entity_id"]`).
+- **Links** between hubs: `MontrekOneToOneLinkABC`, `MontrekOneToManyLinkABC`, `MontrekManyToManyLinkABC` — never a bare `ForeignKey` from hub to hub.
+- Temporal validity is `StateMixin`'s `state_date_start`/`state_date_end`, never ad-hoc `valid_from`/`is_active` fields. `AlertMixin` adds `alert_level`/`alert_message`.
 
 ### Repositories & Query Pipeline
 
-Domain queries are built by **repositories** (`*/repositories/*.py`), preferably through the annotation pipeline below. Direct ORM calls are the exception and also live in repositories (see Code Conventions). Pipeline: `MontrekRepository.set_annotations()` registers fields (via `add_satellite_fields_annotations`, `add_linked_satellites_field_annotations`, `add_linked_hub_id`, or `annotator.annotations[name] = SomeSubqueryBuilder(...)`) → `Annotator` collects them → `QueryBuilder.build_queryset()` applies them → each `SubqueryBuilder.build()` returns the expression.
+Domain queries are built by **repositories** (`*/repositories/*.py`), preferably through the annotation pipeline below. Direct ORM calls are the exception and also live in repositories (see Conventions). Pipeline: `MontrekRepository.set_annotations()` registers fields (via `add_satellite_fields_annotations`, `add_linked_satellites_field_annotations`, `add_linked_hub_id`, or `annotator.add_annotation(name, SomeSubqueryBuilder(...))`) → `Annotator` collects them → `QueryBuilder.build_queryset()` applies them → each `SubqueryBuilder.build()` returns the expression.
 
 - Most annotations are **correlated subqueries** — cheap individually, but they add up per row.
 - **Filtering/ordering on an annotation re-runs its subquery per row.** To filter by a linked hub use `filter_by_linked_hub()` or a direct FK column (`hub_id`), not the annotation.
@@ -170,18 +49,29 @@ Do set-based work (filter, sort, paginate, aggregate, join) in SQL — always. B
 - When porting SQL→Python, mirror SQL semantics exactly: NULL comparisons (`NOT (x = NULL)` is NULL, not `True`) and rounding mode (Postgres half-away-from-zero vs Python banker's `round()`).
 - Verify with `len(str(qs.query))` + `SELECT` count before/after, and `qs.explain(analyze=True)`.
 
-### View Architecture
+### Views
 
-Base views in `baseclasses/views/` provide permissions, form handling, and HTMX support:
+Views derive from the base views in `baseclasses/views.py`, not from Django's generic views or as function views: `MontrekTemplateView`, `MontrekListView`, `MontrekDetailView`, `MontrekCreateView`, `MontrekUpdateView`, `MontrekDeleteView`, `MontrekRestApiView`, `MontrekDownloadView`, `MontrekRedirectView`; `MontrekReportView` is in `reporting/views.py`. HTMX partials use `MontrekHtmxRowRenderMixin`, `MontrekHtmxRowActionView` and `MontrekInlineFieldEditView`. `MontrekApiViewMixin` adds the REST API.
 
-- `MontrekTemplateView`, `MontrekDetailView`, `MontrekListView`
-- `MontrekCreateView`, `MontrekUpdateView`, `MontrekDeleteView`
-- `MontrekReportView` — report generation with optional HTMX
-- `MontrekApiViewMixin` — REST API mixin
+### Framework Mechanics
+
+What the base classes do for you, and what to know before relying on it:
+
+- **Session data**: managers and repositories are built from a view's `session_data` (`MontrekViewMixin.session_data`): GET/POST parameters, URL kwargs, the Django session, `user_id`, `host_url`, `request_path`. A view narrows it with `view_dependent_session_data()`. The session's date range (`start_date`/`end_date`) and a pinned `reference_date` change what `receive()` returns; a manager for internal lookups gets only the keys it needs (e.g. `{"user_id": ...}`).
+- **Writing**: `repository.create_by_dict(data)` creates or updates a hub with its satellites and links; a dict with `hub_entity_id` changes that hub, and an unchanged satellite is not versioned again.
+- **View models**: a repository with a view model (`view_model`, `store_in_view_model()`) reads from a materialised table that its writes refresh. Data created by factories bypasses that, so tests call `<Repository>({}).store_in_view_model()` after creating it.
+- **Errors**: raise a `MontrekError` (`baseclasses/errors/montrek_user_error.py`) subclass for anything the user should read; `MontrekErrorMiddleware` turns it into a message on the page. `PermissionDenied` goes through `PermissionErrorMiddleware`.
+- **Access**: each app's `MontrekAppConfig` sets an `access_policy` (`AccessPolicy.OPEN`/`RESTRICTED`, `baseclasses/access.py`) and `access_permissions` per `AccessKind` (`VIEW`, `CREATE`, `UPDATE`, `DELETE`). A view's `access_kind` picks the permission; an explicit `permission_required` wins. Every new view must end up with a permission; a view that is intentionally public is named as such in the PR description.
+
+### App Discovery
+
+`settings.py` auto-discovers Django apps by recursively scanning `BASE_DIR` for directories containing `apps.py`. Apps do **not** need to be manually registered in `INSTALLED_APPS` — they are picked up automatically via `get_montrek_extension_apps()`. Exception: `TEST_ONLY_APPS` (`montrek_example`, and `baseclasses.testing` / `data_import.testing` with the framework's test models) are installed only under `manage.py test` and `makemigrations`, or with `ADD_TEST_ONLY_APPS` (default `DEBUG`), so their tables stay out of production databases.
+
+URL routing in `montrek/urls.py` similarly auto-discovers and includes each app's `urls.py`; register URLs in the app, not there.
 
 ### Async Tasks (Celery)
 
-Three worker queues defined in `montrek/celery.py` and `settings.py`:
+Long-running work goes to Celery via `@shared_task` in the app's `tasks.py` (auto-discovered), on one of three queues defined in `montrek/celery.py` and `settings.py`. Justify the queue in the PR description.
 
 | Queue              | Purpose                              |
 | ------------------ | ------------------------------------ |
@@ -189,15 +79,15 @@ Three worker queues defined in `montrek/celery.py` and `settings.py`:
 | `PARALLEL_QUEUE`   | Parallel-safe tasks                  |
 | `FAST_QUEUE`       | Short, quick tasks; runs on the parallel worker unless the optional fast worker is enabled (`ENABLE_FAST_WORKER`) |
 
-Tasks are auto-discovered from each app's `tasks.py` using `@shared_task`.
-
 ### App Convention
 
-Apps are organised in packages, with one module per entity (`<prefix>`, snake_case). This is the layout the code generators produce:
+Apps are organised in packages, with one module per entity (`<prefix>`, snake_case). This is the layout the code generators produce. `montrek_example` is the reference app: when unsure how a framework feature is used, copy the pattern from there.
 
 ```
 app_name/
 ├── apps.py                 # MontrekAppConfig with the app's access policy
+├── dataclasses/
+│   └── <prefix>_types.py           # MontrekTypeEnums (see Conventions)
 ├── models/
 │   ├── __init__.py         # re-exports the models
 │   ├── <prefix>_hub_models.py      # hub, hub value date, links
@@ -206,6 +96,7 @@ app_name/
 │   └── <prefix>_repositories.py    # queries (annotation pipeline, ORM calls)
 ├── managers/
 │   └── <prefix>_managers.py        # business logic, table/report managers
+├── modules/                        # self-contained helpers (see Layers)
 ├── forms/
 │   └── <prefix>_forms.py
 ├── pages/
@@ -243,13 +134,104 @@ Prefer the `code_generation` management commands when introducing new montrek st
 
 The building-block commands those wrap (`generate_hub_models`, `generate_repositories`, `generate_views`, ...) can be run individually. By default generated code is appended to existing files; `--replace` overwrites them.
 
-### Environment Configuration
+## Conventions
 
-All configuration is via `.env` (one level up, in the project root). See `.env.template` for all required variables. Key variables: `SECRET_KEY`, `DEBUG`, `DB_ENGINE` (postgres/postgres_ext/cloudsqlproxy; Postgres only), `DB_HOST`, `PROJECT_NAME`, `DEPLOY_HOST`.
+### Django ORM calls belong in repositories
 
-### Authentication
+- Before writing any query, check whether the framework mechanics already handle the task (`receive()`, `filter_by_linked_hub()`, `add_linked_satellites_field_annotations()` with `link_satellite_filter`/`cross_satellite_filters`, `create_by_dict()`, ...).
+- If a direct Django ORM call (`Model.objects...`) is unavoidable, put it in the matching repository, or create a new repository for it. Never put one in managers, views, forms or modules. No raw SQL and no string-interpolated queries.
+- If the framework almost covers the task but needs a workaround or a direct ORM call, raise it as a possible framework enhancement instead of silently working around it.
 
-Supports two modes configured via `.env`:
+### Reuse before writing
 
-- **Django built-in** auth (default)
-- **OIDC** (`ENABLE_OIDC=true` + `OIDC_ISSUER_URL`) — any OpenID provider, endpoints from its discovery document (`user/modules/oidc_provider.py`), via `mozilla-django-oidc`. `ENABLE_KEYCLOAK=true` also runs Keycloak with the install and, without an issuer URL, uses its realm at `auth-<PROJECT_NAME>.<DEPLOY_HOST>`. Code checks `settings.ENABLE_OIDC`, not `ENABLE_KEYCLOAK`. With OIDC, the Django password is not accepted (no `ModelBackend`, password views and `/rest_api/token/` 404) unless `ALLOW_PASSWORD_LOGIN`; `/admin/login/` goes to the provider. `ALLOW_SIGNUP` (default `DEBUG`, never with OIDC alone) gates `/user/signup/`. `OIDC_CREATE_USER` (default on) creates a user at the first sign-in through the provider, without a usable Django password; off, only existing users sign in. A user is linked to the provider by email at the first sign-in, then matched by issuer + `sub` (`MontrekUser.oidc_issuer`/`oidc_subject`); an email of a user linked to another subject of the same issuer is refused, a link to another issuer (provider switch) is replaced. A changed email at the provider is taken over unless another user has it. A refused sign-in goes to `/user/login_failed/`, which needs no login. With `OIDC_ROLES_CLAIM` (Entra: `roles`), each browser sign-in puts the user in exactly the groups named by the ID token's roles and, with `OIDC_STAFF_ROLE`, sets `is_staff`; superusers and REST API calls leave them alone. REST API calls with a provider token: with `OIDC_API_AUDIENCE` (needs `OIDC_API_SCOPE`), the token is checked locally (`rest_api/modules/provider_access_token.py`: JWKS signature, issuer, audience, expiry, scope or app role) and its subject must be linked to a user; without, it goes to the provider's userinfo endpoint.
+Existing patterns win over personal preference; new code reads like the code around it. Before writing a helper, check `baseclasses/utils.py`, `baseclasses/fields.py`, `baseclasses/forms.py`, `baseclasses/serializers.py` and `testing/decorators/`.
+
+### Modules are classes
+
+- Write every new module (in `modules/`, or any helper module) as a class named after the module, e.g. `mail_attachments.py` → `MailAttachments`, `storage_cleanup.py` → `StorageCleanup`; no loose module-level functions. State goes into `__init__`; helpers that need none become `@staticmethod`/`@classmethod`.
+- A resource that must be released (a temporary copy, an open handle) is a context manager class (`__enter__`/`__exit__`), not a `@contextmanager` function.
+- Exceptions: Django's function-based conventions (migrations' `RunPython` functions, function views, signal receivers, template tags), and module-level constants.
+
+### Choices and types are `MontrekTypeEnum`s
+
+- Define a fixed set of values (a state, a kind, a direction, ...) as a `MontrekTypeEnum` (`baseclasses/dataclasses/montrek_type.py`) in a module of the app's `dataclasses/` package (e.g. `dataclasses/<prefix>_types.py`), not as a `TextChoices` nested in a model. Each member is a frozen `MontrekType` dataclass with a `name` and a `color`; subclass `MontrekType` for extra attributes (e.g. `is_final`).
+- Model fields take `choices=<Enum>.to_list()`; data and comparisons use `<Enum>.<MEMBER>.value.name`, e.g. `from my_app.dataclasses.my_types import MyState`, then `MyState.OPEN.value.name`. The enum can then be imported on its own, and its colours are ready for table elements.
+
+### Typing, security and suppressions
+
+- Type hints on all new public functions, managers and repository methods.
+- No `mark_safe`, `|safe`, `autoescape off`, `eval`, `exec`, `pickle.loads` or `subprocess(shell=True)` on anything a user can influence.
+- No `# noqa`, `# type: ignore`, `# nosec` or `djlint:off` without a rule code and a short reason (`# noqa: BLE001 - a mail never fails the request`).
+- Never weaken linter configuration (`pyproject.toml`, `.pre-commit-config.yaml`, `.coveragerc`) to make a check pass.
+
+### Migrations
+
+Schema migrations are additive and reversible; destructive operations (removing a field or model, narrowing a type) need agreement first. At most one migration per app per PR, never edit a migration already merged to `main`, and keep data migrations separate from schema migrations and idempotent.
+
+### Comments
+
+- Assume the reader can read Python. Comment only when it adds understanding beyond what the code says: intent, invariants, non-obvious constraints, why an alternative doesn't work.
+- Comments describe the current state of the code, never its history. Don't explain what was changed or why it changed; that belongs in the commit message or PR.
+- Names from `mt_*` apps (classes, functions, fields) may be confidential. Never mention them in comments or docstrings of framework code (any app that isn't an `mt_*` app); use neutral examples, e.g. from `montrek_example`, instead. Code inside an `mt_*` app may reference its own classes and those of other `mt_*` apps.
+
+## Workflow
+
+### Testing
+
+Don't run the full test suite during development; it is slow, and it always runs before merging. Run only the tests affected by a change: the touched app, or a specific module/class/method. For a change in a shared foundation (e.g. `baseclasses`), also run the tests of the apps that use the changed code most directly. Always pass `--noinput`: a leftover test database otherwise waits for an answer that never comes.
+
+```bash
+# from montrek/
+python manage.py test <app_name> --noinput
+python manage.py test montrek_example.tests.repositories.test_montrek_example_repository.TestCrossSatelliteFilter --noinput
+coverage run --rcfile=.coveragerc manage.py test <app_name> --noinput && coverage report -m
+```
+
+- Every new or changed view, manager and repository gets a test. View tests use the base test cases in `testing/test_cases/view_test_cases.py` (`MontrekViewTestCase`, `MontrekListViewTestCase`, `MontrekCreateViewTestCase`, `MontrekUpdateViewTestCase`, ...); shared decorators are in `testing/decorators/`.
+- Test data comes from Factory Boy factories in `<app>/tests/factories/`. Refresh view models after creating it (see Framework Mechanics).
+- Never delete, skip or weaken a test to make the pipeline pass.
+
+### Linting & Formatting
+
+Config is in `../pyproject.toml` and `../.pre-commit-config.yaml`; line length is 88, migrations and settings are excluded. The pre-commit hooks are authoritative: ruff (`--fix`), black (the formatter), djlint (templates), bandit, mypy, gitleaks, plus whitespace/YAML/merge-conflict/debug-statement checks.
+
+```bash
+pre-commit run --files <changed files>   # the hooks on what you changed; --all-files touches the whole repo
+ruff check <path>                        # lint
+mypy <path>                              # type check
+```
+
+Code must also pass the SonarQube quality gate (no new blocker or critical issues, no unreviewed security hotspots); `make local-sonarqube-scan` runs a scan locally.
+
+### Before handing over
+
+`../CONTRIBUTION_CRITERIA.md` is the acceptance catalogue for every delivery; its framework-core rule (section 5.4) does not apply to you. Check in particular:
+
+- One issue per PR, and **at most 400 effective lines** (without tests, factories, migrations, comments). Measure with `make contribution-check BASE=<base> SKIP_PRE_COMMIT=true` from the project root; without `SKIP_PRE_COMMIT=true` it runs pre-commit over the whole repository. Plan larger work as several PRs.
+- Patch coverage ≥ 85 %, and total coverage does not drop.
+- `python manage.py makemigrations --check --dry-run` reports nothing missing.
+- No unrelated changes: no opportunistic reformatting or renaming outside the issue.
+- New dependencies go into `requirements.in` with a regenerated lockfile, and are listed in the PR description.
+
+### Running the app
+
+All `make` commands run from the project root (`../`); `make help` lists them all.
+
+```bash
+make local-init                          # pyenv virtualenv and dependencies
+make sync-local-python-env               # after a requirements change
+docker compose up db -d                  # only the DB in Docker (DB_HOST=localhost in .env)
+python manage.py migrate && python manage.py runserver 8000
+make docker-up / docker-down / docker-logs web / docker-django-manage <command>
+make docker-db-backup / docker-db-restore
+```
+
+## Environment & Authentication
+
+All configuration is via `.env` in the project root; `.env.template` lists every variable. Key ones: `SECRET_KEY`, `DEBUG`, `DB_ENGINE` (postgres/postgres_ext/cloudsqlproxy; Postgres only), `DB_HOST`, `PROJECT_NAME`, `DEPLOY_HOST`.
+
+Authentication is Django's built-in by default, or OIDC with `ENABLE_OIDC=true` + `OIDC_ISSUER_URL` (`user/modules/oidc_provider.py`, via `mozilla-django-oidc`). Rules for code:
+
+- Check `settings.ENABLE_OIDC`, never `ENABLE_KEYCLOAK` (which only also runs a Keycloak with the install).
+- With OIDC, Django passwords are refused (no `ModelBackend`, no password views, no `/rest_api/token/`) unless `ALLOW_PASSWORD_LOGIN`; `ALLOW_SIGNUP` gates `/user/signup/`.
+- Users are matched to the provider by issuer + subject (`MontrekUser.oidc_issuer`/`oidc_subject`), groups can follow the token's roles (`OIDC_ROLES_CLAIM`), and REST API calls may carry a provider token (`rest_api/modules/provider_access_token.py`). `user/README.md` describes the full behaviour; read it and those modules before changing sign-in, user linking or API authentication.
