@@ -1664,6 +1664,14 @@ class JsonAgg(Func):
         self.order_by_count = len(order_by)
         super().__init__(*expressions, *order_by, **extra)
 
+    def get_source_fields(self):
+        # The sort keys only order the elements; the output type comes from
+        # the aggregated expressions alone.
+        source_fields = super().get_source_fields()
+        if not self.order_by_count:
+            return source_fields
+        return source_fields[: -self.order_by_count]
+
     def as_sql(self, compiler, connection, **extra_context):
         if not self.order_by_count:
             return super().as_sql(compiler, connection, **extra_context)
