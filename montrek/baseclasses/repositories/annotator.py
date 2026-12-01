@@ -256,11 +256,13 @@ class Annotator:
         """Drop previously registered output fields by name.
 
         Lets a subclass repository reuse a parent's ``set_annotations()`` and
-        prune fields it never renders — every removed field is one correlated
-        subquery less in the final SELECT. Satellite aliases whose projections
-        are all removed stay registered; unreferenced ``queryset.alias()``
-        entries never reach the compiled SQL, though they are still
-        constructed in Python.
+        prune fields it never renders. A field read through a correlated
+        subquery takes that subquery out of the final SELECT; a field read
+        from a joined satellite saves nothing on its own, but once all fields
+        of that satellite are removed, its join is no longer referenced and
+        disappears. Satellite aliases whose projections are all removed stay
+        registered; unreferenced ``queryset.alias()`` entries never reach the
+        compiled SQL, though they are still constructed in Python.
         """
         names = {field_names} if isinstance(field_names, str) else set(field_names)
         for name in names:

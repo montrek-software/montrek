@@ -33,12 +33,14 @@ All domain models inherit from abstract base classes in `baseclasses/models.py`:
 
 ### Repositories & Query Pipeline
 
-Domain queries are built by **repositories** (`*/repositories/*.py`), preferably through the annotation pipeline below. Direct ORM calls are the exception and also live in repositories (see Conventions). Pipeline: `MontrekRepository.set_annotations()` registers fields (via `add_satellite_fields_annotations`, `add_linked_satellites_field_annotations`, `add_linked_hub_id`, or `annotator.add_annotation(name, SomeSubqueryBuilder(...))`) → `Annotator` collects them → `QueryBuilder.build_queryset()` applies them → each `SubqueryBuilder.build()` returns the expression.
+Domain queries are built by **repositories** (`*/repositories/*.py`), preferably through the annotation pipeline. Direct ORM calls are the exception and also live in repositories (see Conventions). Pipeline: `MontrekRepository.set_annotations()` registers fields (`add_satellite_fields_annotations`, `add_linked_satellites_field_annotations`, `add_linked_hub_id`, or `annotator.add_annotation(name, SomeSubqueryBuilder(...))`) → `Annotator` collects them → `QueryBuilder.build_queryset()` applies them.
 
-- Most annotations are **correlated subqueries** — cheap individually, but they add up per row.
-- **Filtering/ordering on an annotation re-runs its subquery per row.** To filter by a linked hub use `filter_by_linked_hub()` or a direct FK column (`hub_id`), not the annotation.
-- Subclasses reuse a parent's `set_annotations()` and prune with `annotator.remove_annotations((...))` — each removed field is one subquery fewer.
-- `queryset_aware=True` builders receive the intermediate queryset to pre-compute in Python and emit literal `Value()`s.
+- **Joined, cheap to filter and sort on**: hub fields (`hub_entity_id`, `created_at`, `created_by`), satellite fields without a `hub_satellite_filter`, and scalar (to-one) linked satellites with plain column filters. Each satellite or link hop is one LEFT JOIN; its fields are plain columns.
+- **Still correlated subqueries, expensive to filter and sort on**: satellites with a `hub_satellite_filter`, to-many linked satellites (aggregates, one subquery per field), linked satellites with `cross_satellite_filters`/`value_date_scope_path`/non-column filters, and time-series helpers (sums, previous values, linked hub counts and ids).
+- To narrow by a linked hub, use `filter_by_linked_hub()` rather than filtering on a linked annotation or joining the link chain: it reads the hub ids first, which keeps the planner's estimates sane.
+- `annotator.remove_annotations((...))` prunes fields a subclass never renders: each subquery-backed field removed is one subquery fewer; a joined satellite disappears once all its fields are removed.
+- A builder whose `build()` takes a `queryset` parameter receives the intermediate queryset, to pre-compute values in Python and emit literal `Value()`s (see `montrek_example/repositories/hub_a_repository.py`).
+- Check what a query compiles to with `str(qs.query)`: count `SELECT` (subqueries) and `JOIN`.
 
 ### Query Performance: SQL vs Python
 
