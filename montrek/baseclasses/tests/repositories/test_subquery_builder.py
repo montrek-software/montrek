@@ -163,6 +163,19 @@ class TestSideFunctions(TestCase):
         act = get_json_agg_function()()
         self.assertIsInstance(act, JsonAgg)
 
+    def test_json_agg_without_order_by(self):
+        act = JsonAgg("field")
+        self.assertEqual(act.order_by_count, 0)
+        self.assertEqual(len(act.get_source_expressions()), 1)
+
+    def test_json_agg_keeps_order_by_as_trailing_expressions(self):
+        act = JsonAgg("field", order_by=("hub", "pk"))
+        self.assertEqual(act.order_by_count, 2)
+        self.assertEqual(
+            [expr.name for expr in act.get_source_expressions()],
+            ["field", "hub", "pk"],
+        )
+
 
 class TestIsPlainColumnFilter(TestCase):
     def test_literal_column_filter_is_plain(self):
