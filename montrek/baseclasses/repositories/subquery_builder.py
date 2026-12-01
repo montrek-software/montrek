@@ -1623,7 +1623,13 @@ class LinkedHubPairedJsonSubqueryBuilder(LinkedSatelliteSubqueryBuilderBase):
             rows.filter(non_null)
             .annotate(_paired_json=JSONObject(**json_object_kwargs))
             .values("_paired_json")
-            .annotate(_paired_json_agg=Cast(agg_func("_paired_json"), CharField()))
+            .annotate(
+                # Ordered by the linked hub, so the array has the same order
+                # for the same data, whatever plan the database picks.
+                _paired_json_agg=Cast(
+                    agg_func("_paired_json", order_by=("hub", "pk")), CharField()
+                )
+            )
             .values("_paired_json_agg")
         )
         return Subquery(query)
@@ -1642,8 +1648,49 @@ def get_string_concat_function(separator: str) -> Callable[..., Any]:
 
 
 class JsonAgg(Func):
+    """JSON_AGG, optionally with an ORDER BY inside the aggregate.
+
+    Without order_by the element order is whatever the query plan produces,
+    so the same data can give differently ordered arrays.
+    """
+
     function = "JSON_AGG"
     template = "%(function)s(%(expressions)s)"
+    ordered_template = "%(function)s(%(expressions)s ORDER BY %(ordering)s)"
+
+    def __init__(self, *expressions: Any, order_by: tuple = (), **extra: Any):
+        # The ordering expressions are kept as trailing source expressions so
+        # that Django resolves them against the query like the aggregated one.
+        self.order_by_count = len(order_by)
+        super().__init__(*expressions, *order_by, **extra)
+
+    def get_source_fields(self):
+        # The sort keys only order the elements; the output type comes from
+        # the aggregated expressions alone.
+        source_fields = super().get_source_fields()
+        if not self.order_by_count:
+            return source_fields
+        return source_fields[: -self.order_by_count]
+
+    def as_sql(self, compiler, connection, **extra_context):
+        if not self.order_by_count:
+            return super().as_sql(compiler, connection, **extra_context)
+        source_expressions = self.get_source_expressions()
+        expressions = source_expressions[: -self.order_by_count]
+        ordering = source_expressions[-self.order_by_count :]
+        sql_parts: dict[str, list[str]] = {"expressions": [], "ordering": []}
+        params: list[Any] = []
+        for key, exprs in (("expressions", expressions), ("ordering", ordering)):
+            for expr in exprs:
+                expr_sql, expr_params = compiler.compile(expr)
+                sql_parts[key].append(expr_sql)
+                params.extend(expr_params)
+        sql = self.ordered_template % {
+            "function": self.function,
+            "expressions": ", ".join(sql_parts["expressions"]),
+            "ordering": ", ".join(sql_parts["ordering"]),
+        }
+        return sql, params
 
 
 def get_json_agg_function() -> type[Func]:

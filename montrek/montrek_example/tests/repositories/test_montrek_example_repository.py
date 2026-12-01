@@ -1911,6 +1911,26 @@ class TestMontrekRepositoryLinks(TestCase):
                 sorted(expected[str(row.value_date)], key=lambda d: d["field_e1_str"]),
             )
 
+    def test_link_with_paired_json_annotation_orders_by_linked_hub(self):
+        hub_c = me_factories.HubCFactory()
+        me_factories.CHubValueDateFactory(hub=hub_c, value_date="2024-01-01")
+        expected_e1_strs = []
+        for suffix in ("c", "a", "b"):
+            sat_e1 = me_factories.SatE1Factory(field_e1_str=f"E-{suffix}")
+            hub_d = me_factories.HubDFactory(hub_e=sat_e1.hub_entity)
+            me_factories.LinkHubCHubDFactory(hub_in=hub_c, hub_out=hub_d)
+            d_hvd = me_factories.DHubValueDateFactory(
+                hub=hub_d, value_date="2024-01-01"
+            )
+            me_factories.SatTSD2Factory(hub_value_date=d_hvd)
+            expected_e1_strs.append(sat_e1.field_e1_str)
+
+        repo = HubCRepositoryWithPairedJsonAnnotation({})
+        query = repo.receive().filter(hub_entity_id=hub_c.pk)
+        self.assertIn('ORDER BY V0."hub_id", V0."id")', str(query.query))
+        details = json.loads(query.get().tsd2_with_e1_details)
+        self.assertEqual([d["field_e1_str"] for d in details], expected_e1_strs)
+
     def test_link_with_many_to_one_parents(self):
         sat_b1 = me_factories.SatB1Factory(field_b1_str="Test1")
         hub_a1 = me_factories.HubAFactory(hub_b=sat_b1.hub_entity)

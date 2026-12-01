@@ -17,7 +17,7 @@ from baseclasses.tests.factories.baseclass_factories import (
     TestLinkSatelliteFactory,
 )
 from baseclasses.utils import montrek_time
-from django.db.models import CharField, OuterRef, Q, Subquery
+from django.db.models import CharField, IntegerField, OuterRef, Q, Subquery, Value
 from django.test import TestCase
 from django.utils import timezone
 
@@ -162,6 +162,26 @@ class TestSideFunctions(TestCase):
     def test_get_json_agg_function(self):
         act = get_json_agg_function()()
         self.assertIsInstance(act, JsonAgg)
+
+    def test_json_agg_without_order_by(self):
+        act = JsonAgg("field")
+        self.assertEqual(act.order_by_count, 0)
+        self.assertEqual(len(act.get_source_expressions()), 1)
+
+    def test_json_agg_keeps_order_by_as_trailing_expressions(self):
+        act = JsonAgg("field", order_by=("hub", "pk"))
+        self.assertEqual(act.order_by_count, 2)
+        self.assertEqual(
+            [expr.name for expr in act.get_source_expressions()],
+            ["field", "hub", "pk"],
+        )
+
+    def test_json_agg_output_field_ignores_order_by(self):
+        act = JsonAgg(
+            Value("x", output_field=CharField()),
+            order_by=(Value(1, output_field=IntegerField()),),
+        )
+        self.assertIsInstance(act.output_field, CharField)
 
 
 class TestIsPlainColumnFilter(TestCase):
