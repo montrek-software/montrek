@@ -8,6 +8,7 @@ from baseclasses.dataclasses.view_classes import TabElement
 from baseclasses.forms import MontrekCreateForm
 from baseclasses.pages import MontrekPage
 from baseclasses.repositories.montrek_repository import MontrekRepository
+from baseclasses.testing.models import TestMontrekHub, TestMontrekSatellite
 from django import forms
 from django.utils import timezone
 from reporting.constants import ReportingPlotType
@@ -324,6 +325,30 @@ class MockIntTableElement(te.IntTableElement):
 class MockEmptyRepository(MockRepository):
     def receive(self):
         return MockQuerySet()
+
+
+class MockHubRepository(MontrekRepository):
+    hub_class = TestMontrekHub
+
+    def set_annotations(self):
+        self.add_satellite_fields_annotations(
+            TestMontrekSatellite, ["test_name", "test_value"]
+        )
+
+
+class MockHubTableManager(MontrekTableManager):
+    repository_class = MockHubRepository
+
+    @property
+    def table_elements(self) -> tuple[te.TableElement, ...]:
+        return (
+            te.StringTableElement(attr="test_name", name="Name"),
+            te.StringTableElement(attr="test_value", name="Value"),
+        )
+
+
+class MockLargeHubTableManager(MockHubTableManager):
+    is_large = True
 
 
 class MockMontrekTableManager(MontrekTableManager):
