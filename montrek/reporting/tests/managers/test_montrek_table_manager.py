@@ -9,10 +9,14 @@ from urllib.parse import unquote
 import numpy as np
 import pandas as pd
 from bs4 import BeautifulSoup
+from django.contrib.auth.models import Permission
 from django.core import mail
 from django.test import TestCase, override_settings
 from montrek.utils import SystemFormatting
 from django.utils import timezone
+from montrek_example.managers.montrek_example_managers import HubBManager
+from montrek_example.repositories.hub_b_repository import HubBRepository
+from montrek_example.tests.factories import montrek_example_factories as me_factories
 from reporting.tests.mocks import (
     MockCountingTableElementsManager,
     MockDataFrameHookTableManager,
@@ -1093,4 +1097,76 @@ class TestMontrekDataFrameTableManagerMarkdown(TestCase):
                 "| --- | --- | ---: | ---: |",
                 "| a | [a](/home) | 2.25€ | 1,000 |",
             ],
+        )
+
+
+class LargeHubBManager(HubBManager):
+    is_large = True
+
+
+class TestMontrekTableManagerPagination(TestCase):
+    def setUp(self):
+        self.user = MontrekUserFactory()
+        self.hub_ids = {
+            me_factories.SatB1Factory(field_b1_str="same").hub_entity_id
+            for _ in range(23)
+        }
+        HubBRepository().store_in_view_model()
+
+    def _hub_ids_of_all_pages(self, session_data: dict) -> list[int]:
+        hub_ids = []
+        for page in range(1, 4):
+            manager = HubBManager(
+                {"user_id": self.user.id, "page": [page], **session_data}
+            )
+            hub_ids += [row.hub_id for row in manager.get_table()]
+        return hub_ids
+
+    def test_pages_of_unordered_table_show_every_row_once(self):
+        hub_ids = self._hub_ids_of_all_pages({})
+        self.assertEqual(len(hub_ids), 23)
+        self.assertEqual(set(hub_ids), self.hub_ids)
+
+    def test_pages_ordered_by_equal_values_show_every_row_once(self):
+        hub_ids = self._hub_ids_of_all_pages({"order_field": "field_b1_str"})
+        self.assertEqual(len(hub_ids), 23)
+        self.assertEqual(set(hub_ids), self.hub_ids)
+
+    def test_full_table_unordered_is_ordered_by_pk(self):
+        manager = HubBManager({"user_id": self.user.id})
+        self.assertEqual(manager.get_full_table().query.order_by, ("pk",))
+
+    def test_full_table_sorted_gets_pk_as_tiebreaker(self):
+        manager = HubBManager({"user_id": self.user.id, "order_field": "field_b1_str"})
+        self.assertEqual(
+            manager.get_full_table().query.order_by, ("field_b1_str", "pk")
+        )
+
+    def test_full_table_unsortable_order_falls_back_to_pk(self):
+        manager = HubBManager({"user_id": self.user.id, "order_field": "no_such_field"})
+        self.assertEqual(manager.get_full_table().query.order_by, ("pk",))
+
+    def test_meta_ordering_gets_pk_as_tiebreaker(self):
+        manager = HubBManager({"user_id": self.user.id})
+        queryset = manager._order_uniquely(Permission.objects.all())
+        self.assertEqual(
+            queryset.query.order_by,
+            (*Permission._meta.ordering, "pk"),
+        )
+
+    def test_cleared_order_does_not_bring_back_meta_ordering(self):
+        manager = HubBManager({"user_id": self.user.id})
+        queryset = manager._order_uniquely(Permission.objects.order_by())
+        self.assertEqual(queryset.query.order_by, ("pk",))
+
+    def test_large_full_table_unordered_stays_unordered(self):
+        manager = LargeHubBManager({"user_id": self.user.id})
+        self.assertEqual(manager.get_full_table().query.order_by, ())
+
+    def test_large_full_table_sorted_gets_pk_as_tiebreaker(self):
+        manager = LargeHubBManager(
+            {"user_id": self.user.id, "order_field": "field_b1_str"}
+        )
+        self.assertEqual(
+            manager.get_full_table().query.order_by, ("field_b1_str", "pk")
         )

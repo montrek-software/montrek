@@ -22,16 +22,17 @@ class TestFieldMapRepository(TestCase):
 
         self.assertEqual(queryset.count(), 4)
 
-        # Expect orderinb by step and source_field
-        self.assertEqual(queryset[0].source_field, "d")
-        self.assertEqual(queryset[1].source_field, "c")
-        self.assertEqual(queryset[2].source_field, "b")
-        self.assertEqual(queryset[3].source_field, "a")
+        self.assertEqual(
+            [(row.step, row.source_field, row.database_field) for row in queryset],
+            [(1, "a", "A"), (1, "b", "B"), (2, "c", "C"), (3, "d", "D")],
+        )
 
-        self.assertEqual(queryset[0].database_field, "D")
-        self.assertEqual(queryset[1].database_field, "C")
-        self.assertEqual(queryset[2].database_field, "B")
-        self.assertEqual(queryset[3].database_field, "A")
+    def test_all_fields_are_distinct_across_steps(self):
+        FieldMapStaticSatelliteFactory(step=1, source_field="a", database_field="A")
+        FieldMapStaticSatelliteFactory(step=2, source_field="a", database_field="A")
+
+        self.assertEqual(list(self.repository.get_all_source_fields()), ["a"])
+        self.assertEqual(list(self.repository.get_all_database_fields()), ["A"])
 
     def test_get_source_field(self):
         FieldMapStaticSatelliteFactory(

@@ -623,8 +623,25 @@ class MontrekTableManager(MontrekTableManagerABC):
             self._drop_order_field()
             self.repository.set_order_fields(())
             full_table = self.repository.receive()
+        full_table = self._order_uniquely(full_table)
         self._full_table = full_table
         return full_table
+
+    def _order_uniquely(self, queryset: QuerySet) -> QuerySet:
+        """Without a unique order, Postgres may return rows with equal sort keys
+        (or all rows, if unordered) in a different order for each LIMIT/OFFSET,
+        so pages would repeat or skip rows and exports differ from the screen.
+        An unordered large table is left unsorted, to spare it a sort over all
+        rows."""
+        if not isinstance(queryset, QuerySet):
+            return queryset
+        query = queryset.query
+        order = query.order_by or (
+            queryset.model._meta.ordering if query.default_ordering else ()
+        )
+        if not order and self.is_large:
+            return queryset
+        return queryset.order_by(*order, "pk")
 
     def get_column_sums(self, elements: list[te.NumberTableElement]) -> list[Any]:
         """Summed in SQL where the sum of the column is the sum of the values
