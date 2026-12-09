@@ -12,7 +12,7 @@ from django.db.models import F, Q, QuerySet
 class FieldMapRepositoryABC(MontrekRepository):
     hub_class = FieldMapHubABC
     static_satellite_class = FieldMapStaticSatelliteABC
-    defult_order_fields = ("step", "source_field")
+    default_order_fields = ("step", "source_field")
 
     def __init__(self, session_data: SessionDataType | None = None):
         super().__init__(
@@ -40,11 +40,19 @@ class FieldMapRepositoryABC(MontrekRepository):
             return None
         return obj.source_field
 
+    # The default order is cleared, as DISTINCT would also select its fields.
     def get_all_source_fields(self) -> QuerySet:
-        return self.receive().values_list("source_field", flat=True).distinct()
+        return (
+            self.receive().order_by().values_list("source_field", flat=True).distinct()
+        )
 
     def get_all_database_fields(self) -> QuerySet:
-        return self.receive().values_list("database_field", flat=True).distinct()
+        return (
+            self.receive()
+            .order_by()
+            .values_list("database_field", flat=True)
+            .distinct()
+        )
 
     def get_all_intermediate_fields(self) -> QuerySet:
         source_fields = self.get_all_source_fields()
