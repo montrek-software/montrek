@@ -5,6 +5,10 @@
   {% if display_field.style_attrs_str %}
     style="{{ display_field.style_attrs_str }}"
   {% endif %}
+  {% if datatable %}
+    data-order="{{ display_field.order_value|force_escape }}"
+    data-search="{{ display_field.order_value|force_escape }}"
+  {% endif %}
   {% if display_field.hover_text %}
     data-bs-toggle="tooltip"
     data-bs-title="{{ display_field.hover_text }}"

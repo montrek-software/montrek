@@ -17,6 +17,7 @@ from reporting.core.reporting_data import ReportingData
 from reporting.core.reporting_grid_layout import ReportGridLayout
 from reporting.core.reporting_plots import ReportingPlot
 from reporting.dataclasses import table_elements as te
+from reporting.dataclasses.table_display_types import TableDisplay
 from reporting.forms import MontrekReportForm
 from reporting.managers.latex_report_manager import LatexReportManager
 from reporting.managers.montrek_details_manager import MontrekDetailsManager
@@ -519,6 +520,59 @@ class MockLongMontrekTableManager(MockMontrekTableManager):
 
 class MockLongMontrekTableManager2(MockMontrekTableManager):
     is_large = True
+
+
+class MockTwelveRowsRepository(MockRepository):
+    def receive(self):
+        return MockQuerySet(
+            *(
+                MockData(
+                    f"row {i:02}", i, i / 2, datetime.date(2024, 7, 13), Decimal(i)
+                )
+                for i in range(12)
+            )
+        )
+
+
+class MockDataTableManager(MockMontrekTableManager):
+    repository_class = cast(type[MontrekRepository], MockTwelveRowsRepository)
+    table_display = TableDisplay.DATATABLE
+
+
+class MockHubDataTableManager(MockHubTableManager):
+    table_display = TableDisplay.DATATABLE
+
+
+class MockSmallLimitDataTableManager(MockDataTableManager):
+    datatable_max_rows = 11
+
+
+class MockLargeDataTableManager(MockDataTableManager):
+    is_large = True
+
+
+class MockSummaryRowDataTableManager(MockDataTableManager):
+    show_summary_row = True
+
+
+class MockUnsortableColumnDataTableManager(MockDataTableManager):
+    @property
+    def table_elements(self) -> tuple[te.TableElement, ...]:
+        return (
+            te.StringTableElement(attr="field_a", name="Field A"),
+            te.IntTableElement(attr="field_b", name="Field B", sortable=False),
+        )
+
+
+class MockQuoteRepository(MockRepository):
+    def receive(self):
+        return MockQuerySet(
+            MockData('a" onclick="x', 1, 1.0, datetime.date(2024, 7, 13), Decimal(1))
+        )
+
+
+class MockQuoteDataTableManager(MockDataTableManager):
+    repository_class = cast(type[MontrekRepository], MockQuoteRepository)
 
 
 class MockHttpResponse:

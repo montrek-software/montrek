@@ -4,19 +4,32 @@ import io
 import re
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
+from unittest.mock import patch
 from urllib.parse import unquote
 
 import numpy as np
 import pandas as pd
 from baseclasses.tests.factories.baseclass_factories import TestMontrekSatelliteFactory
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Tag
+from baseclasses.dataclasses.montrek_message import MontrekMessageWarning
 from django.contrib.auth.models import Permission
 from django.core import mail
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.test import TestCase, override_settings
 from montrek.utils import SystemFormatting
+from reporting.dataclasses.table_display_types import TableDisplay
 from django.utils import timezone
 from reporting.tests.mocks import (
     MockCountingTableElementsManager,
+    MockDataTableManager,
+    MockHubDataTableManager,
+    MockLargeDataTableManager,
+    MockSmallLimitDataTableManager,
+    MockQuoteDataTableManager,
+    MockSummaryRowDataTableManager,
+    MockUnsortableColumnDataTableManager,
     MockDataFrameHookTableManager,
     MockEmptyDataFrameHookTableManager,
     MockEmptyMontrekTableManager,
@@ -775,6 +788,29 @@ class TestMontrekDataFrameTableManager(TestCase):
             b"Field_A,Field B,Field C,Field D,Field E,Link Text\na,1,1.0,2024-07-13,1,a\nc,3,3.0,2024-07-13,3,c\n",
         )
 
+    def test_datatable_shows_all_rows_with_their_raw_values(self):
+        rows = [
+            {"field_a": f"r{i}", "field_b": i, "Link Text": f"r{i}"} for i in range(12)
+        ]
+        with patch.object(
+            MockMontrekDataFrameTableManager, "table_display", TableDisplay.DATATABLE
+        ):
+            manager = MockMontrekDataFrameTableManager(
+                {"user_id": self.user.id, "df_data": rows}
+            )
+            soup = BeautifulSoup(manager.to_html(), "html.parser")
+        body_rows = soup.select("table.montrek-datatable tbody tr")
+        self.assertEqual(len(body_rows), 12)
+        self.assertEqual(body_rows[11].find_all("td")[1]["data-order"], "11")
+
+    def test_datatable_with_too_many_rows_falls_back(self):
+        with patch.object(
+            MockMontrekDataFrameTableManager, "table_display", TableDisplay.DATATABLE
+        ):
+            html = self.large_manager.to_html()
+        self.assertNotIn("montrek-datatable", html)
+        self.assertIsInstance(self.large_manager.messages[0], MontrekMessageWarning)
+
     def test_filter_is_ignored_without_filter_form(self):
         session_data = self.filtered_manager(
             {"field_b__gte": {"filter_value": "2", "filter_negate": False}}
@@ -1210,3 +1246,145 @@ class TestHiddenFilterForm(TestCase):
         self.assertEqual(
             sorted(row.test_name for row in manager.get_table()), ["drop", "keep"]
         )
+
+
+class TestDataTableDisplay(TestCase):
+    def setUp(self):
+        self.user = MontrekUserFactory()
+
+    def soup(self, manager) -> BeautifulSoup:
+        return BeautifulSoup(manager.to_html(), "html.parser")
+
+    def manager(self, **session_data) -> MockDataTableManager:
+        return MockDataTableManager({"user_id": self.user.id, **session_data})
+
+    def test_table_is_marked_for_datatables(self):
+        tables = self.soup(self.manager()).find_all("table")
+        self.assertEqual(len(tables), 1)
+        self.assertIn("montrek-datatable", tables[0]["class"])
+
+    def test_all_rows_are_rendered_not_only_one_page(self):
+        body_rows = self.soup(self.manager()).select("tbody tr")
+        self.assertEqual(len(body_rows), 12)
+
+    def cells_of_row(self, soup: BeautifulSoup, index: int) -> list:
+        return soup.select("tbody tr")[index].find_all("td")
+
+    def test_cells_carry_the_raw_value_for_sorting_and_searching(self):
+        cells = self.cells_of_row(self.soup(self.manager()), 3)
+        # Field A to Field E: the raw values, not the formatted ones
+        expected = ["row 03", "3", "1.5", "2024-07-13", "3.0"]
+        self.assertEqual([cell["data-order"] for cell in cells[:5]], expected)
+        self.assertEqual([cell["data-search"] for cell in cells[:5]], expected)
+
+    def test_cells_keep_the_formatting_of_the_montrek_table(self):
+        datatable_cells = self.cells_of_row(self.soup(self.manager()), 3)
+        with patch.object(MockDataTableManager, "table_display", TableDisplay.MONTREK):
+            montrek_cells = self.cells_of_row(self.soup(self.manager()), 3)
+        for datatable_cell, montrek_cell in zip(
+            datatable_cells, montrek_cells, strict=True
+        ):
+            for attribute in ("class", "style", "data-bs-title"):
+                self.assertEqual(
+                    datatable_cell.get(attribute), montrek_cell.get(attribute)
+                )
+            self.assertEqual(
+                datatable_cell.decode_contents(), montrek_cell.decode_contents()
+            )
+
+    def test_link_cells_sort_and_search_by_their_text(self):
+        link_text_cell = self.cells_of_row(self.soup(self.manager()), 3)[6]
+        self.assertEqual(link_text_cell["data-order"], "row 03")
+        self.assertEqual(link_text_cell["data-search"], "row 03")
+
+    def test_quotes_in_values_stay_inside_the_attribute(self):
+        manager = MockQuoteDataTableManager({"user_id": self.user.id})
+        cell = self.cells_of_row(self.soup(manager), 0)[0]
+        self.assertEqual(cell["data-order"], 'a" onclick="x')
+        self.assertNotIn("onclick", cell.attrs)
+        link_text_cell = self.cells_of_row(self.soup(manager), 0)[6]
+        self.assertEqual(link_text_cell["data-search"], 'a" onclick="x')
+
+    def table(self, manager) -> Tag:
+        return cast(Tag, self.soup(manager).find("table"))
+
+    def test_single_row_carries_the_raw_values(self):
+        manager = self.manager()
+        row = list(manager.get_full_table())[3]
+        soup = BeautifulSoup(manager.render_single_row(row), "html.parser")
+        self.assertEqual(soup.find_all("td")[2]["data-order"], "1.5")
+
+    def test_header_has_no_order_buttons(self):
+        self.assertEqual(self.soup(self.manager()).select("thead button"), [])
+
+    def test_unsortable_columns_cannot_be_ordered(self):
+        manager = MockUnsortableColumnDataTableManager({"user_id": self.user.id})
+        headers = self.soup(manager).select("thead th")
+        self.assertEqual([th.get("data-orderable") for th in headers], [None, "false"])
+
+    def test_starts_unordered_without_order_field(self):
+        self.assertEqual(self.table(self.manager())["data-order"], "[]")
+
+    def test_starts_ordered_by_the_order_field(self):
+        manager = self.manager(order_field="-field_b")
+        self.assertEqual(self.table(manager)["data-order"], '[[1, "desc"]]')
+        manager = self.manager(order_field="field_c")
+        self.assertEqual(self.table(manager)["data-order"], '[[2, "asc"]]')
+
+    def test_page_length_is_the_tables_paginate_by(self):
+        manager = self.manager(current_paginate_by=25)
+        self.assertEqual(self.table(manager)["data-page-length"], "25")
+
+    def test_summary_row_is_the_footer_over_all_rows(self):
+        manager = MockSummaryRowDataTableManager({"user_id": self.user.id})
+        footer = self.soup(manager).select("tfoot tr")
+        self.assertEqual(len(footer), 1)
+        field_b_sum = footer[0].find_all("td")[1].get_text(strip=True)
+        self.assertEqual(field_b_sum, "66")
+
+    def test_table_without_summary_row_has_no_footer(self):
+        self.assertIsNone(self.soup(self.manager()).find("tfoot"))
+
+
+class TestDataTableFallback(TestCase):
+    """Tables too large for the browser show as the montrek table."""
+
+    def setUp(self):
+        self.user = MontrekUserFactory()
+
+    def assert_falls_back(self, manager) -> None:
+        soup = BeautifulSoup(manager.to_html(), "html.parser")
+        table = cast(Tag, soup.find("table"))
+        self.assertNotIn("montrek-datatable", table["class"])
+        self.assertEqual(len(soup.select("tbody tr")), 10)
+        self.assertEqual(len(manager.messages), 1)
+        self.assertIsInstance(manager.messages[0], MontrekMessageWarning)
+
+    def test_table_with_more_rows_than_the_limit_falls_back(self):
+        manager = MockSmallLimitDataTableManager({"user_id": self.user.id})
+        self.assert_falls_back(manager)
+        self.assertIn("11", manager.messages[0].message)
+
+    def test_large_table_falls_back(self):
+        manager = MockLargeDataTableManager({"user_id": self.user.id})
+        self.assert_falls_back(manager)
+        # A large table may have fewer rows than the limit
+        self.assertNotIn("5000", manager.messages[0].message)
+        self.assertIn("too large", manager.messages[0].message)
+
+    def test_rows_are_read_once_without_counting_them(self):
+        for i in range(3):
+            TestMontrekSatelliteFactory(test_name=f"row {i}")
+        manager = MockHubDataTableManager({"user_id": self.user.id})
+        with CaptureQueriesContext(connection) as queries:
+            html = manager.to_html()
+        self.assertIn("montrek-datatable", html)
+        self.assertFalse(
+            [query for query in queries if "COUNT(" in query["sql"].upper()]
+        )
+
+    def test_table_within_the_limit_shows_as_datatable(self):
+        manager = MockDataTableManager({"user_id": self.user.id})
+        manager.datatable_max_rows = 12
+        self.assertIn("montrek-datatable", manager.to_html())
+        self.assertEqual(manager.messages, [])

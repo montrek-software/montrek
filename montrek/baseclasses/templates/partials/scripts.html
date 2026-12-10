@@ -19,6 +19,16 @@
   integrity="sha256-Huqxy3eUcaCwqqk92RwusapTfWlvAasF6p2rxV6FJaE="
   crossorigin="anonymous"
 ></script>
+<script
+  src="https://cdn.jsdelivr.net/npm/datatables.net@3.1.7/js/dataTables.min.js"
+  integrity="sha384-qKayFerfecacAB7rTL4b9/CGYdAuyj9+gfXfURqlI5YWHDdqskgShPufqCUsa6Gv"
+  crossorigin="anonymous"
+></script>
+<script
+  src="https://cdn.jsdelivr.net/npm/datatables.net-bs5@3.1.7/js/dataTables.bootstrap5.min.js"
+  integrity="sha384-2JCJ65zPWIsFF9Flk2ZSwukEbtRkZygX6+sTerFFqbL7dwPDVsMf2FR3r3XDAub0"
+  crossorigin="anonymous"
+></script>
 <script>
   // Delegated tooltip: one instance covers current and HTMX-swapped elements
   new bootstrap.Tooltip(document.body, { selector: '[data-bs-toggle="tooltip"]' });
@@ -52,6 +62,68 @@
     });
   }
 
-  document.addEventListener("DOMContentLoaded", function() { initFlatpickr(); });
-  document.addEventListener("htmx:afterSwap", function(e) { initFlatpickr(e.detail.elt); });
+  // Tables rendered for DataTables (TableDisplay.DATATABLE). Their options are
+  // data attributes of the table and its headers, see tables/datatable.html.
+  function initDataTables(root) {
+    if (typeof DataTable !== "function") {
+      return;
+    }
+    var scope = (root instanceof Element) ? root : document;
+    scope.querySelectorAll("table.montrek-datatable").forEach(function(table) {
+      if (!DataTable.isDataTable(table)) {
+        table.montrekDataTable = new DataTable(table);
+      }
+    });
+  }
+
+  // DataTables keeps the node of each row, which an outerHTML swap of a row
+  // (live table elements, inline edit) would replace: the row is filled in
+  // place instead, and further rows of the response (the inline editor) follow it.
+  function swapDataTableRow(e) {
+    var row = e.detail.target;
+    if (!e.detail.shouldSwap || !(row instanceof HTMLTableRowElement)) {
+      return;
+    }
+    var table = row.closest("table.montrek-datatable");
+    var api = table ? table.montrekDataTable : null;
+    if (!api || !api.row(row).any()) {
+      return;
+    }
+    var template = document.createElement("template");
+    template.innerHTML = e.detail.serverResponse.trim();
+    var rows = Array.from(template.content.children).filter(function(el) {
+      return el instanceof HTMLTableRowElement;
+    });
+    if (rows.length === 0) {
+      return;
+    }
+    e.detail.shouldSwap = false;
+    Array.from(row.attributes).forEach(function(attr) {
+      row.removeAttribute(attr.name);
+    });
+    Array.from(rows[0].attributes).forEach(function(attr) {
+      row.setAttribute(attr.name, attr.value);
+    });
+    row.innerHTML = rows[0].innerHTML;
+    api.row(row).invalidate("dom");
+    var previous = row;
+    rows.slice(1).forEach(function(extra) {
+      previous.after(extra);
+      previous = extra;
+    });
+    [row].concat(rows.slice(1)).forEach(function(swapped) {
+      htmx.process(swapped);
+      initFlatpickr(swapped);
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", function() {
+    initFlatpickr();
+    initDataTables();
+  });
+  document.addEventListener("htmx:beforeSwap", swapDataTableRow);
+  document.addEventListener("htmx:afterSwap", function(e) {
+    initFlatpickr(e.detail.elt);
+    initDataTables(e.detail.elt);
+  });
 </script>
