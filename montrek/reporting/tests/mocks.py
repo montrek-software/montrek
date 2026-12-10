@@ -351,6 +351,10 @@ class MockLargeHubTableManager(MockHubTableManager):
     is_large = True
 
 
+class MockHiddenFilterFormHubTableManager(MockHubTableManager):
+    show_filter_form = False
+
+
 class MockMontrekTableManager(MontrekTableManager):
     repository_class = cast(type[MontrekRepository], MockRepository)
     table_title = "Mock Table"
@@ -555,6 +559,10 @@ class MockMontrekDataFrameTableManager(MontrekDataFrameTableManager):
                 text="field_a",
             ),
         )
+
+
+class MockHiddenFilterFormDataFrameTableManager(MockMontrekDataFrameTableManager):
+    show_filter_form = False
 
 
 class MockField:

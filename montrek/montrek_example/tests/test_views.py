@@ -176,6 +176,59 @@ class TestMontrekExampleAListViewParameterForm(MontrekListViewTestCase):
         self.assertNotContains(response, "id_parameter_form_")
 
 
+class TestMontrekExampleAListViewFilterForm(MontrekListViewTestCase):
+    viewname = "montrek_example_a_list"
+    view_class = me_views.MontrekExampleAList
+    expected_no_of_rows = 2
+
+    def build_factories(self):
+        for name in ("keep", "drop"):
+            sata1 = me_factories.SatA1Factory(field_a1_str=name)
+            me_factories.SatA2Factory(hub_entity=sata1.hub_entity)
+
+    def store_filter(self):
+        session = self.client.session
+        session["filter"] = {
+            reverse(self.viewname): {
+                "field_a1_str__exact": {"filter_value": "keep", "filter_negate": False}
+            }
+        }
+        session.save()
+
+    def shown_names(self, response) -> list[str]:
+        return sorted(row.field_a1_str for row in response.context["object_list"])
+
+    def filter_field_selects(self, response) -> list:
+        soup = BeautifulSoup(response.content, "html.parser")
+        return soup.find_all("select", attrs={"name": "filter_field"})
+
+    def test_filter_form_is_shown_by_default(self):
+        self.assertTrue(self.response.context["show_filter_form"])
+        self.assertEqual(len(self.filter_field_selects(self.response)), 1)
+
+    def test_table_without_filter_form_renders_none(self):
+        with patch.object(self.view_class.manager_class, "show_filter_form", False):
+            response = self.client.get(self.url)
+
+        self.assertFalse(response.context["show_filter_form"])
+        self.assertEqual(self.filter_field_selects(response), [])
+
+    def test_stored_filter_narrows_a_table_with_filter_form(self):
+        self.store_filter()
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(self.shown_names(response), ["keep"])
+
+    def test_stored_filter_is_ignored_without_filter_form(self):
+        self.store_filter()
+
+        with patch.object(self.view_class.manager_class, "show_filter_form", False):
+            response = self.client.get(self.url)
+
+        self.assertEqual(self.shown_names(response), ["drop", "keep"])
+
+
 class TestMontrekExampleAListViewSorting(MontrekListViewTestCase):
     """The TestField column is computed in Python and cannot be sorted."""
 

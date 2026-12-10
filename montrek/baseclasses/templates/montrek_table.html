@@ -15,7 +15,9 @@
 
     <!-- LEFT: FILTER FORM -->
       <div class="col-12 col-lg-9 tile">
-        {% include "partials/table_filter_form.html" %}
+        {% if show_filter_form %}
+          {% include "partials/table_filter_form.html" %}
+        {% endif %}
         {% if parameter_forms %}
           {% include "partials/table_parameter_forms.html" %}
         {% endif %}
