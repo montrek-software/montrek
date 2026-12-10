@@ -8,6 +8,7 @@
               id="id_table_filter_button"
               data-bs-toggle="modal"
               data-bs-target="#id_table_filter_modal"
+              aria-label="{% filter_caption 'filter' %}{% if active_filter_count %} ({{ active_filter_count }}){% endif %}"
               title="{% filter_caption 'filter' %}">
         <i class="bi {% if active_filter_count %}bi-funnel-fill{% else %}bi-funnel{% endif %}"></i>
         {% if active_filter_count %}

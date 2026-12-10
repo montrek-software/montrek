@@ -6,6 +6,7 @@ from typing import cast
 from unittest.mock import patch
 
 from baseclasses.dataclasses.alert import AlertEnum
+from baseclasses.forms import FilterForm
 from baseclasses.datetime_boundaries import DatetimeBoundaries
 from baseclasses.utils import montrek_time
 from baseclasses.views import REST_API_QUERY_PARAM
@@ -261,6 +262,7 @@ class TestMontrekExampleAListViewFilterForm(MontrekListViewTestCase):
 
         self.assertEqual(self.response.context["active_filter_count"], 0)
         self.assertIsNone(button.find(class_="badge"))
+        self.assertEqual(button["aria-label"], FilterForm.Captions.texts["filter"])
 
     def test_active_filter_is_counted_on_the_button(self):
         self.store_filter()
@@ -270,6 +272,8 @@ class TestMontrekExampleAListViewFilterForm(MontrekListViewTestCase):
         button, _ = self.filter_modal_parts(response)
         self.assertEqual(response.context["active_filter_count"], 1)
         self.assertEqual(button.find(class_="badge").get_text(strip=True), "1")
+        caption = FilterForm.Captions.texts["filter"]
+        self.assertEqual(button["aria-label"], f"{caption} (1)")
         self.assertIn("bi-funnel-fill", button.i["class"])
 
     def test_filter_modal_stays_closed_by_default(self):
