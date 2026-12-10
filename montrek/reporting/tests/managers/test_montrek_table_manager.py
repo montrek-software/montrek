@@ -803,6 +803,22 @@ class TestMontrekDataFrameTableManager(TestCase):
         self.assertEqual(len(body_rows), 12)
         self.assertEqual(body_rows[11].find_all("td")[1]["data-order"], "11")
 
+    def test_datatable_sorts_missing_values_as_empty(self):
+        rows = [
+            {"field_a": "a", "field_b": 10, "field_c": float("nan"), "Link Text": "a"},
+            {"field_a": "b", "field_b": 2, "field_c": 1.5, "Link Text": "b"},
+        ]
+        with patch.object(
+            MockMontrekDataFrameTableManager, "table_display", TableDisplay.DATATABLE
+        ):
+            manager = MockMontrekDataFrameTableManager(
+                {"user_id": self.user.id, "df_data": rows}
+            )
+            soup = BeautifulSoup(manager.to_html(), "html.parser")
+        first, second = soup.select("table.montrek-datatable tbody tr")
+        self.assertEqual(first.find_all("td")[2]["data-order"], "")
+        self.assertEqual(second.find_all("td")[2]["data-order"], "1.5")
+
     def test_datatable_with_too_many_rows_falls_back(self):
         with patch.object(
             MockMontrekDataFrameTableManager, "table_display", TableDisplay.DATATABLE
@@ -1313,6 +1329,12 @@ class TestDataTableDisplay(TestCase):
         row = list(manager.get_full_table())[3]
         soup = BeautifulSoup(manager.render_single_row(row), "html.parser")
         self.assertEqual(soup.find_all("td")[2]["data-order"], "1.5")
+
+    def test_header_text_is_the_column_name_alone(self):
+        # DataTables labels the sort control of a column with this text
+        headers = self.soup(self.manager()).select("thead th")
+        self.assertEqual(headers[0].get_text(), "Field A")
+        self.assertEqual(headers[1].get_text(), "Field B")
 
     def test_header_has_no_order_buttons(self):
         self.assertEqual(self.soup(self.manager()).select("thead button"), [])

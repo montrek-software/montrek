@@ -13,12 +13,10 @@
           <th
             class="{{ table_element.th_classes_str }}"
             {% if not table_element.sortable %}data-orderable="false"{% endif %}
-          >
-            <span>
-              {{ table_element.name }}
-              {% include "tables/partials/header_help_icon.html" %}
-            </span>
-          </th>
+          >{% spaceless %}
+            <span>{{ table_element.name }}</span>
+            {% include "tables/partials/header_help_icon.html" %}
+          {% endspaceless %}</th>
         {% endfor %}
       </tr>
     </thead>
