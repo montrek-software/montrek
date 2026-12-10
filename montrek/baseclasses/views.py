@@ -501,6 +501,7 @@ class MontrekListView(
         # After rendering, which may add messages, e.g. from the summary row
         self.show_messages()
         context["table"] = table
+        context["shows_datatable"] = self.manager.shows_datatable
         context["paginator"] = self.manager.paginator
         context["paginate_by"] = self.manager.paginate_by
         context["is_large"] = self.manager.is_large
@@ -1313,6 +1314,7 @@ class MontrekInlineFieldEditView(
             {
                 "cells": self.get_display_cells() if include_data_row else [],
                 "include_data_row": include_data_row,
+                "datatable": self.row_table_manager.is_datatable,
                 "colspan": len(self.row_table_manager.table_elements),
                 "edit_row_id": edit_row_id,
                 "field": form[self.field_name],

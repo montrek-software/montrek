@@ -107,6 +107,8 @@ class MontrekTableManagerBase(MontrekManager):
     # Without the filter form, the filter stored for the table's path is not
     # applied either: the user could neither see nor remove it.
     show_filter_form: bool = True
+    # Whether the rendered table pages itself, without the montrek paging controls
+    shows_datatable: bool = False
 
 
 class MontrekDetailsManagerBase(MontrekManager):

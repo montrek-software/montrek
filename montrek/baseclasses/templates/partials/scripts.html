@@ -19,6 +19,16 @@
   integrity="sha256-Huqxy3eUcaCwqqk92RwusapTfWlvAasF6p2rxV6FJaE="
   crossorigin="anonymous"
 ></script>
+<script
+  src="https://cdn.jsdelivr.net/npm/datatables.net@3.1.7/js/dataTables.min.js"
+  integrity="sha384-qKayFerfecacAB7rTL4b9/CGYdAuyj9+gfXfURqlI5YWHDdqskgShPufqCUsa6Gv"
+  crossorigin="anonymous"
+></script>
+<script
+  src="https://cdn.jsdelivr.net/npm/datatables.net-bs5@3.1.7/js/dataTables.bootstrap5.min.js"
+  integrity="sha384-2JCJ65zPWIsFF9Flk2ZSwukEbtRkZygX6+sTerFFqbL7dwPDVsMf2FR3r3XDAub0"
+  crossorigin="anonymous"
+></script>
 <script>
   // Delegated tooltip: one instance covers current and HTMX-swapped elements
   new bootstrap.Tooltip(document.body, { selector: '[data-bs-toggle="tooltip"]' });
@@ -52,6 +62,119 @@
     });
   }
 
-  document.addEventListener("DOMContentLoaded", function() { initFlatpickr(); });
-  document.addEventListener("htmx:afterSwap", function(e) { initFlatpickr(e.detail.elt); });
+  // Tables rendered for DataTables (TableDisplay.DATATABLE). Their options are
+  // data attributes of the table and its headers, see tables/datatable.html.
+  function initDataTables(root) {
+    if (typeof DataTable !== "function") {
+      return;
+    }
+    var scope = (root instanceof Element) ? root : document;
+    scope.querySelectorAll("table.montrek-datatable").forEach(function(table) {
+      if (!DataTable.isDataTable(table)) {
+        table.montrekDataTable = new DataTable(table, {
+          preDrawCallback: function() { return !holdDraw(table); },
+        });
+        table.montrekDataTable.on("draw", function() { restartPolling(table); });
+      }
+    });
+  }
+
+  // A redraw would drop an open inline editor, which DataTables does not know:
+  // sorting, searching and paging take effect once the editor is closed.
+  function holdDraw(table) {
+    if (!table.querySelector("tbody tr.mt-inline-edit")) {
+      return false;
+    }
+    table.montrekDrawHeld = true;
+    return true;
+  }
+
+  function drawHeldTables() {
+    document.querySelectorAll("table.montrek-datatable").forEach(function(table) {
+      if (table.montrekDrawHeld && !table.querySelector("tbody tr.mt-inline-edit")) {
+        table.montrekDrawHeld = false;
+        table.montrekDataTable.draw(false);
+      }
+    });
+  }
+
+  // htmx stops polling an element that is not in the page, as DataTables'
+  // rows of other pages or outside the search are. Shown again, each polling
+  // element is replaced by a fresh copy: the old one stops at its next tick, so
+  // no element polls twice.
+  function restartPolling(table) {
+    table.querySelectorAll('tbody [hx-trigger^="every "]').forEach(function(el) {
+      var fresh = el.cloneNode(true);
+      el.replaceWith(fresh);
+      htmx.process(fresh);
+    });
+  }
+
+  function copyAttributes(from, to) {
+    Array.from(to.attributes).forEach(function(attr) {
+      to.removeAttribute(attr.name);
+    });
+    Array.from(from.attributes).forEach(function(attr) {
+      to.setAttribute(attr.name, attr.value);
+    });
+  }
+
+  // DataTables keeps the nodes of each row and its cells, which an outerHTML
+  // swap of a row (live table elements, inline edit) would replace: the cells
+  // are filled in place instead, and further rows of the response (the inline
+  // editor) follow the row. An empty response, a row that left the table,
+  // removes the row from DataTables as well.
+  function swapDataTableRow(e) {
+    var row = e.detail.target;
+    if (!e.detail.shouldSwap || !(row instanceof HTMLTableRowElement)) {
+      return;
+    }
+    var table = row.closest("table.montrek-datatable");
+    var api = table ? table.montrekDataTable : null;
+    if (!api || !api.row(row).any()) {
+      return;
+    }
+    if (e.detail.serverResponse.trim() === "") {
+      e.detail.shouldSwap = false;
+      api.row(row).remove().draw(false);
+      return;
+    }
+    var template = document.createElement("template");
+    template.innerHTML = e.detail.serverResponse.trim();
+    var rows = Array.from(template.content.children).filter(function(el) {
+      return el instanceof HTMLTableRowElement;
+    });
+    if (rows.length === 0 || rows[0].cells.length !== row.cells.length) {
+      return;
+    }
+    e.detail.shouldSwap = false;
+    copyAttributes(rows[0], row);
+    Array.from(row.cells).forEach(function(cell, index) {
+      var incoming = rows[0].cells[index];
+      copyAttributes(incoming, cell);
+      cell.innerHTML = incoming.innerHTML;
+    });
+    api.row(row).invalidate("dom");
+    var previous = row;
+    rows.slice(1).forEach(function(extra) {
+      previous.after(extra);
+      previous = extra;
+    });
+    [row].concat(rows.slice(1)).forEach(function(swapped) {
+      htmx.process(swapped);
+      initFlatpickr(swapped);
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", function() {
+    initFlatpickr();
+    initDataTables();
+  });
+  document.addEventListener("htmx:beforeSwap", swapDataTableRow);
+  // After the editor's own after-request handler, which removes it on Save/Cancel
+  document.addEventListener("htmx:afterRequest", drawHeldTables);
+  document.addEventListener("htmx:afterSwap", function(e) {
+    initFlatpickr(e.detail.elt);
+    initDataTables(e.detail.elt);
+  });
 </script>

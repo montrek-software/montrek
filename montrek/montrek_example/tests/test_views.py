@@ -28,6 +28,7 @@ from montrek_example.repositories.hub_b_repository import HubBRepository
 from montrek_example.repositories.hub_d_repository import HubDRepository
 from montrek_example.tests.factories import montrek_example_factories as me_factories
 from process_pipeline.managers.montrek_pipeline_managers import TASK_SCHEDULED_MESSAGE
+from reporting.dataclasses.table_display_types import TableDisplay
 from reporting.managers.montrek_table_manager import MontrekTablePaginator
 from testing.decorators import add_logged_in_user
 from testing.test_cases.view_test_cases import (
@@ -227,6 +228,39 @@ class TestMontrekExampleAListViewFilterForm(MontrekListViewTestCase):
             response = self.client.get(self.url)
 
         self.assertEqual(self.shown_names(response), ["drop", "keep"])
+
+
+class TestMontrekExampleAListViewDataTable(MontrekListViewTestCase):
+    viewname = "montrek_example_a_list"
+    view_class = me_views.MontrekExampleAList
+    # The rows of the first page; the DataTable shows all of them
+    expected_no_of_rows = 10
+
+    def build_factories(self):
+        for i in range(11):
+            sata1 = me_factories.SatA1Factory(field_a1_str=f"row {i}")
+            me_factories.SatA2Factory(hub_entity=sata1.hub_entity)
+
+    def get_as_datatable(self):
+        with patch.object(
+            self.view_class.manager_class, "table_display", TableDisplay.DATATABLE
+        ):
+            return self.client.get(self.url)
+
+    def test_montrek_table_has_paging_controls(self):
+        soup = BeautifulSoup(self.response.content, "html.parser")
+        self.assertIsNone(soup.find("table", class_="montrek-datatable"))
+        self.assertIsNotNone(soup.find("nav", attrs={"aria-label": "Pagination"}))
+        self.assertContains(self.response, "add_paginate_by")
+
+    def test_datatable_has_no_montrek_paging_controls(self):
+        response = self.get_as_datatable()
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        table = soup.find("table", class_="montrek-datatable")
+        self.assertEqual(len(table.select("tbody tr")), 11)
+        self.assertIsNone(soup.find("nav", attrs={"aria-label": "Pagination"}))
+        self.assertNotContains(response, "add_paginate_by")
 
 
 class TestMontrekExampleAListViewSorting(MontrekListViewTestCase):
@@ -706,6 +740,23 @@ class TestMontrekExampleAInlineFieldEditView(MontrekInlineFieldEditViewTestCase)
         )
 
         self.assertIn("4.500", response.content.decode())
+
+    def test_rows_of_a_datatable_carry_the_raw_values(self):
+        with patch.object(
+            self.view_class.row_table_manager_class,
+            "table_display",
+            TableDisplay.DATATABLE,
+        ):
+            for method, data in (("get", {}), ("post", self.post_data("cancel"))):
+                with self.subTest(method=method):
+                    response = getattr(self.client, method)(
+                        self.url, data, HTTP_HX_REQUEST="true"
+                    )
+                    soup = BeautifulSoup(response.content, "html.parser")
+                    data_row = soup.find("tr")
+                    self.assertIn(
+                        "original", [td.get("data-order") for td in data_row("td")]
+                    )
 
     def additional_assertions(self, test_object):
         # Sibling satellite fields survive the single-field update.
