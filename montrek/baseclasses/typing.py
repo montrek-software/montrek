@@ -31,6 +31,9 @@ class TableRowManagerProtocol(Protocol):
 
     def render_single_row(self, query_object: Any) -> str: ...
 
+    @property
+    def is_datatable(self) -> bool: ...
+
     def get_unsortable_fields(self) -> set[str]: ...
 
 

@@ -1,4 +1,5 @@
 import datetime
+import json
 import math
 import tempfile
 import uuid
@@ -12,6 +13,7 @@ import pandas as pd
 from baseclasses.dataclasses.montrek_message import (
     MontrekMessageError,
     MontrekMessageInfo,
+    MontrekMessageWarning,
 )
 from baseclasses.managers.montrek_manager import MontrekTableManagerBase
 from baseclasses.repositories.montrek_repository import MontrekRepository
@@ -34,6 +36,7 @@ from reporting.core.text_converter import HtmlTextConverter
 from reporting.dataclasses import table_elements as te
 from reporting.dataclasses.display_field import DisplayField
 from reporting.dataclasses.summary_row_config import SummaryRowConfig
+from reporting.dataclasses.table_display_types import TableDisplay
 from reporting.lib.protocols import ReportElementProtocol
 from reporting.managers.excel_export import ExcelSheetMixin
 from reporting.modules.data_frame_filter import DataFrameFilter
@@ -67,6 +70,11 @@ class MontrekTableManagerABC(
     is_compact_format = False
     has_table_elements_filter_field: bool = True
     is_large: bool = False
+    # DATATABLE renders all rows for DataTables, which sorts, searches and pages
+    # them in the browser.
+    table_display: ClassVar[TableDisplay] = TableDisplay.MONTREK
+    # Above this, and for large tables, DATATABLE falls back to MONTREK
+    datatable_max_rows: int = 5000
     # A row under the table with the sum of each numeric column over all rows
     show_summary_row: bool = False
     summary_row_config: ClassVar[SummaryRowConfig] = SummaryRowConfig()
@@ -95,6 +103,9 @@ class MontrekTableManagerABC(
             self.session_data = self._without_stored_filter(self.session_data)
         self._document_name: None | str = None
         self._queryset: None | TableDataType = None
+        # Set by ``to_html``: whether the table rendered as DataTable, which
+        # replaces the montrek paging controls of the page.
+        self.shows_datatable: bool = False
         self.is_current_compact_format: bool = self.get_is_compact_format()
         self.order_descending = False
         self.order_field: None | str = self.get_order_field()
@@ -113,6 +124,13 @@ class MontrekTableManagerABC(
             if path != request_path
         }
         return session_data | {"filter": other_paths}
+
+    @property
+    def is_datatable(self) -> bool:
+        """Whether the table is set up as DataTable; ``shows_datatable`` tells
+        whether it rendered as one. Single rows follow the setup, as their
+        request cannot know about a fallback."""
+        return self.table_display == TableDisplay.DATATABLE
 
     @property
     def footer_text(self) -> ReportElementProtocol:
@@ -144,6 +162,10 @@ class MontrekTableManagerABC(
         return self.session_data.get(
             "current_is_compact_format", self.is_compact_format
         )
+
+    def get_paginate_by(self) -> int:
+        paginate_by = self.session_data.get("current_paginate_by", 10)
+        return max(paginate_by, 5)
 
     def get_order_field(self) -> None | str:
         order_field = self.session_data.get("order_field", None)
@@ -237,6 +259,11 @@ class MontrekTableManagerABC(
         ]
 
     def to_html(self):
+        if self.is_datatable:
+            rows = self._get_datatable_rows()
+            if rows is not None:
+                self.shows_datatable = True
+                return self._to_datatable_html(rows)
         template = get_template("tables/base_table.html")
         if self.order_descending and self.order_field is not None:
             order_field = self.order_field[1:]
@@ -256,6 +283,57 @@ class MontrekTableManagerABC(
                 "order_descending": self.order_descending,
             }
         )
+
+    def _get_datatable_rows(self) -> list[Any] | None:
+        """All rows of the table, read once; None, with a warning, when there
+        are too many for the browser."""
+        if self.is_large:
+            self._warn_shown_with_pages("The table is too large for a DataTable")
+            return None
+        limit = self.datatable_max_rows
+        rows = list(self.get_full_table()[: limit + 1])
+        if len(rows) > limit:
+            self._warn_shown_with_pages(f"The table has more than {limit} rows")
+            return None
+        return rows
+
+    def _warn_shown_with_pages(self, reason: str) -> None:
+        self.add_message(MontrekMessageWarning(f"{reason} and is shown with pages."))
+
+    def _to_datatable_html(self, rows: list[Any]) -> str:
+        table_elements = self.table_elements
+        self._preload_container(rows)
+        display_fields = [
+            [element.get_display_field(row) for element in table_elements]
+            for row in rows
+        ]
+        return render_to_string(
+            "tables/datatable.html",
+            {
+                "table_title": self.table_title,
+                "table_headers": self.get_table_headers(table_elements),
+                "display_fields": display_fields,
+                "summary_fields": self._get_summary_fields_if_rows(
+                    table_elements, display_fields
+                ),
+                "initial_order": json.dumps(self._datatable_order(table_elements)),
+                "page_length": self.get_paginate_by(),
+            },
+        )
+
+    def _datatable_order(
+        self, table_elements: TableElementsType
+    ) -> list[tuple[int, str]]:
+        """The order the DataTable starts in: by the order field, if a column
+        shows it."""
+        if not self.order_field:
+            return []
+        direction = "desc" if self.order_descending else "asc"
+        return [
+            (index, direction)
+            for index, element in enumerate(table_elements)
+            if element.sortable and element.attr == self._order_column()
+        ][:1]
 
     def get_summary_fields(
         self, table_elements: TableElementsType
@@ -299,7 +377,10 @@ class MontrekTableManagerABC(
             table_element.get_display_field(query_object)
             for table_element in self.table_elements
         ]
-        return render_to_string("tables/partials/table_row.html", {"cells": cells})
+        return render_to_string(
+            "tables/partials/table_row.html",
+            {"cells": cells, "datatable": self.is_datatable},
+        )
 
     def get_table_row(self, _row_id: int) -> Any | None:
         """The row ``row_id`` of the full table, or None if it is not in it.
@@ -616,10 +697,6 @@ class MontrekTableManager(MontrekTableManagerABC):
         self.paginate_by: int = self.get_paginate_by()
         self._full_table: None | QuerySet = None
 
-    def get_paginate_by(self):
-        paginate_by = self.session_data.get("current_paginate_by", 10)
-        return max(paginate_by, 5)
-
     def get_table(self) -> TableDataType:
         queryset = self._get_queryset(self.get_paginated_queryset)
         self._preload_container(queryset)
@@ -821,10 +898,6 @@ class MontrekDataFrameTableManager(MontrekTableManagerABC):
         filter of the view for its other users, e.g. uploads that overwrite the
         rows shown."""
         return self.repository_class(self.source_session_data)
-
-    def get_paginate_by(self) -> int:
-        paginate_by = self.session_data.get("current_paginate_by", 10)
-        return max(paginate_by, 5)
 
     @staticmethod
     def get_source_session_data(session_data: SessionDataType) -> SessionDataType:

@@ -44,7 +44,7 @@
     <!-- LEFT SIDE: Pagination nav -->
       <div class="col-8">
 
-        {% if paginator.show_paginator %}
+        {% if paginator.show_paginator and not shows_datatable %}
           <nav aria-label="Pagination">
             <ul class="pagination mb-0">
 
@@ -108,6 +108,7 @@
             </button>
           </form>
 
+          {% if not shows_datatable %}
         <!-- ITEMS PER PAGE DISPLAY -->
           <div class="btn btn-light-custom btn-sm disabled">
             {{ paginate_by }}/Page
@@ -132,6 +133,7 @@
             </button>
 
           </form>
+          {% endif %}
 
         </div>
 

@@ -1,0 +1,36 @@
+{% if table_title %}
+  <h3>{{ table_title }}</h3>
+{% endif %}
+<div class="row scrollable-content">
+  <table
+    class="table table-custom-striped table-bordered table-hover montrek-datatable"
+    data-order="{{ initial_order }}"
+    data-page-length="{{ page_length }}"
+  >
+    <thead>
+      <tr>
+        {% for table_element, help_text in table_headers %}
+          <th
+            class="{{ table_element.th_classes_str }}"
+            {% if not table_element.sortable %}data-orderable="false"{% endif %}
+          >
+            <span>
+              {{ table_element.name }}
+              {% include "tables/partials/header_help_icon.html" %}
+            </span>
+          </th>
+        {% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in display_fields %}
+        {% include "tables/partials/table_row.html" with cells=row datatable=True %}
+      {% endfor %}
+    </tbody>
+    {% if summary_fields %}
+      <tfoot class="table-summary-row">
+        {% include "tables/partials/table_row.html" with cells=summary_fields %}
+      </tfoot>
+    {% endif %}
+  </table>
+</div>
