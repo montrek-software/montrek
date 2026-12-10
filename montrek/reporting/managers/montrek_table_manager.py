@@ -91,11 +91,28 @@ class MontrekTableManagerABC(
 
     def __init__(self, session_data: SessionDataType | None = None):
         super().__init__(session_data)
+        if not self.show_filter_form:
+            self.session_data = self._without_stored_filter(self.session_data)
         self._document_name: None | str = None
         self._queryset: None | TableDataType = None
         self.is_current_compact_format: bool = self.get_is_compact_format()
         self.order_descending = False
         self.order_field: None | str = self.get_order_field()
+
+    @staticmethod
+    def _without_stored_filter(session_data: SessionDataType) -> SessionDataType:
+        """A copy without the filter of the request path; the view keeps its
+        session data, which may serve other tables."""
+        request_path = session_data.get("request_path", "")
+        stored_filter = session_data.get("filter", {})
+        if request_path not in stored_filter:
+            return session_data
+        other_paths = {
+            path: path_filter
+            for path, path_filter in stored_filter.items()
+            if path != request_path
+        }
+        return session_data | {"filter": other_paths}
 
     @property
     def footer_text(self) -> ReportElementProtocol:

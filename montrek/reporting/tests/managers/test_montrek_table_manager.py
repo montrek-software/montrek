@@ -22,6 +22,8 @@ from reporting.tests.mocks import (
     MockEmptyMontrekTableManager,
     MockExportingMontrekTableManager,
     MockFilterFieldsTableManager,
+    MockHiddenFilterFormDataFrameTableManager,
+    MockHiddenFilterFormHubTableManager,
     MockHtmlMontrekTableManager,
     MockHubTableManager,
     MockLargeHubTableManager,
@@ -773,6 +775,15 @@ class TestMontrekDataFrameTableManager(TestCase):
             b"Field_A,Field B,Field C,Field D,Field E,Link Text\na,1,1.0,2024-07-13,1,a\nc,3,3.0,2024-07-13,3,c\n",
         )
 
+    def test_filter_is_ignored_without_filter_form(self):
+        session_data = self.filtered_manager(
+            {"field_b__gte": {"filter_value": "2", "filter_negate": False}}
+        ).session_data
+        manager = MockHiddenFilterFormDataFrameTableManager(session_data)
+        self.assertEqual(
+            [row["field_a"] for row in manager.get_table()], ["a", "b", "c"]
+        )
+
     def test_filter_of_another_path_does_not_apply(self):
         manager = self.filtered_manager({})
         manager_other = MockMontrekDataFrameTableManager(
@@ -1167,3 +1178,35 @@ class TestMontrekTableManagerPagination(TestCase):
             {"user_id": self.user.id, "order_field": "test_value"}
         )
         self.assertEqual(manager.get_full_table().query.order_by, ("test_value", "pk"))
+
+
+class TestHiddenFilterForm(TestCase):
+    """A table without a filter form ignores the filter stored for its path:
+    the user could neither see nor remove it."""
+
+    def setUp(self):
+        self.user = MontrekUserFactory()
+        for name in ("keep", "drop"):
+            TestMontrekSatelliteFactory(test_name=name)
+        self.session_data = {
+            "user_id": self.user.id,
+            "request_path": "/table",
+            "filter": {
+                "/table": {
+                    "test_name__exact": {"filter_value": "keep", "filter_negate": False}
+                }
+            },
+        }
+
+    def test_filter_form_is_shown_by_default(self):
+        self.assertTrue(MockHubTableManager.show_filter_form)
+
+    def test_stored_filter_narrows_a_table_with_filter_form(self):
+        manager = MockHubTableManager(self.session_data)
+        self.assertEqual([row.test_name for row in manager.get_table()], ["keep"])
+
+    def test_stored_filter_is_ignored_without_filter_form(self):
+        manager = MockHiddenFilterFormHubTableManager(self.session_data)
+        self.assertEqual(
+            sorted(row.test_name for row in manager.get_table()), ["drop", "keep"]
+        )

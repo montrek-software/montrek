@@ -104,6 +104,10 @@ class MontrekTableManagerBase(MontrekManager):
     this one; the views only need to recognise them.
     """
 
+    # Without the filter form, the filter stored for the table's path is not
+    # applied either: the user could neither see nor remove it.
+    show_filter_form: bool = True
+
 
 class MontrekDetailsManagerBase(MontrekManager):
     """Base of the managers a ``MontrekDetailView`` renders, see

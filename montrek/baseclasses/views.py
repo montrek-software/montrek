@@ -507,23 +507,31 @@ class MontrekListView(
         context["is_compact_format"] = self.manager.is_current_compact_format
         context["parameter_forms"] = self.parameter_forms
         context["parameter_form_param"] = SUBMITTED_FORM_PARAM
-        session_filter = self.session_data.get("filter", {})
-        session_filter = session_filter.get(self.session_data["request_path"], {})
-        filter_count = self.session_data.get("filter_count", {})
-        filter_count = filter_count.get(self.session_data["request_path"], 1)
-        context["filter_forms"] = [
-            FilterForm(
-                filter=session_filter,
-                filter_field_choices=self.manager.get_std_queryset_field_choices(),
-                filter_index=i,
-            )
-            for i in range(filter_count)
-        ]
+        context["show_filter_form"] = self.manager.show_filter_form
+        context["filter_forms"] = (
+            self._get_filter_forms(self.manager)
+            if self.manager.show_filter_form
+            else []
+        )
         if self.do_simple_file_upload:
             context["upload_form"] = ViewPlugins.simple_file_upload().get_form()
 
         context["do_simple_file_upload"] = self.do_simple_file_upload
         return context
+
+    def _get_filter_forms(self, manager: MontrekTableManagerBase) -> list[FilterForm]:
+        session_filter = self.session_data.get("filter", {})
+        session_filter = session_filter.get(self.session_data["request_path"], {})
+        filter_count = self.session_data.get("filter_count", {})
+        filter_count = filter_count.get(self.session_data["request_path"], 1)
+        return [
+            FilterForm(
+                filter=session_filter,
+                filter_field_choices=manager.get_std_queryset_field_choices(),
+                filter_index=i,
+            )
+            for i in range(filter_count)
+        ]
 
     def list_to_csv(self):
         self.record_download(DownloadType.CSV)
