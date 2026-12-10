@@ -229,6 +229,59 @@ class TestMontrekExampleAListViewFilterForm(MontrekListViewTestCase):
 
         self.assertEqual(self.shown_names(response), ["drop", "keep"])
 
+    def filter_modal_parts(self, response) -> tuple:
+        soup = BeautifulSoup(response.content, "html.parser")
+        return (
+            soup.find(id="id_table_filter_button"),
+            soup.find(id="id_table_filter_modal"),
+        )
+
+    def test_filter_form_is_in_a_modal_opened_by_a_button(self):
+        button, modal = self.filter_modal_parts(self.response)
+
+        self.assertEqual(button["data-bs-target"], "#id_table_filter_modal")
+        self.assertIsNotNone(modal.find("select", attrs={"name": "filter_field"}))
+        self.assertIn("bi-funnel", button.i["class"])
+
+    def test_enter_in_filter_modal_submits_the_filter(self):
+        _, modal = self.filter_modal_parts(self.response)
+
+        # Enter submits a form through its first submit button
+        first_submit = modal.find("button", attrs={"type": "submit"})
+        self.assertIn("value='filter'", first_submit["onclick"])
+
+    def test_table_without_filter_form_renders_no_filter_button(self):
+        with patch.object(self.view_class.manager_class, "show_filter_form", False):
+            response = self.client.get(self.url)
+
+        self.assertEqual(self.filter_modal_parts(response), (None, None))
+
+    def test_no_active_filter_shows_no_badge(self):
+        button, _ = self.filter_modal_parts(self.response)
+
+        self.assertEqual(self.response.context["active_filter_count"], 0)
+        self.assertIsNone(button.find(class_="badge"))
+
+    def test_active_filter_is_counted_on_the_button(self):
+        self.store_filter()
+
+        response = self.client.get(self.url)
+
+        button, _ = self.filter_modal_parts(response)
+        self.assertEqual(response.context["active_filter_count"], 1)
+        self.assertEqual(button.find(class_="badge").get_text(strip=True), "1")
+        self.assertIn("bi-funnel-fill", button.i["class"])
+
+    def test_filter_modal_stays_closed_by_default(self):
+        self.assertFalse(self.response.context["open_filter_modal"])
+        self.assertNotIn(b"new bootstrap.Modal", self.response.content)
+
+    def test_filter_open_param_opens_the_filter_modal(self):
+        response = self.client.get(self.url, {"filter_open": "true"})
+
+        self.assertTrue(response.context["open_filter_modal"])
+        self.assertIn(b"new bootstrap.Modal", response.content)
+
 
 class TestMontrekExampleAListViewDataTable(MontrekListViewTestCase):
     viewname = "montrek_example_a_list"

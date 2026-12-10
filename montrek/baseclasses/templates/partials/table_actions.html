@@ -1,6 +1,24 @@
-<div class="row g-2 row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-6">
+{% load data_table_filters %}
+<div class="d-flex flex-wrap gap-2">
+  {% if show_filter_form %}
+    <!-- Filter -->
+    <div>
+      <button type="button"
+              class="btn btn-light-custom position-relative"
+              id="id_table_filter_button"
+              data-bs-toggle="modal"
+              data-bs-target="#id_table_filter_modal"
+              title="{% filter_caption 'filter' %}">
+        <i class="bi {% if active_filter_count %}bi-funnel-fill{% else %}bi-funnel{% endif %}"></i>
+        {% if active_filter_count %}
+          <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-primary">{{ active_filter_count }}</span>
+        {% endif %}
+      </button>
+    </div>
+  {% endif %}
+
   <!-- CSV -->
-  <div class="col">
+  <div>
     <form method="get">
       {% include "partials/url_kwargs_passthrough.html" with exclude_key="gen_csv" %}
       <input type="hidden" name="gen_csv" value="true" />
@@ -11,7 +29,7 @@
   </div>
 
   <!-- Excel -->
-  <div class="col">
+  <div>
     <form method="get">
       {% include "partials/url_kwargs_passthrough.html" with exclude_key="gen_excel" %}
       <input type="hidden" name="gen_excel" value="true" />
@@ -26,7 +44,7 @@
   </div>
 
   <!-- Markdown -->
-  <div class="col">
+  <div>
     <form method="get">
       {% include "partials/url_kwargs_passthrough.html" with exclude_key="gen_md" %}
       <input type="hidden" name="gen_md" value="true" />
@@ -37,7 +55,7 @@
   </div>
 
   <!-- PDF -->
-  <div class="col">
+  <div>
     <form method="get">
       {% include "partials/url_kwargs_passthrough.html" with exclude_key="gen_pdf" %}
       <input type="hidden" name="gen_pdf" value="true" />
@@ -48,7 +66,7 @@
   </div>
 
   <!-- REST -->
-  <div class="col">
+  <div>
     <form method="get">
       {% include "partials/url_kwargs_passthrough.html" with exclude_key="gen_rest_api" %}
       <input type="hidden" name="gen_rest_api" value="true" />
@@ -63,7 +81,7 @@
   </div>
 
   <!-- Refresh -->
-  <div class="col">
+  <div>
     <form method="get">
       {% include "partials/url_kwargs_passthrough.html" with exclude_key="refresh_data" %}
       <input type="hidden" name="refresh_data" value="true" />
