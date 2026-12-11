@@ -73,7 +73,7 @@
   }
 
   // Tables rendered for DataTables (TableDisplay.DATATABLE). Their options are
-  // data attributes of the table and its headers, see tables/datatable.html.
+  // data attributes of the table, see tables/datatable.html.
   function initDataTables(root) {
     if (typeof DataTable !== "function") {
       return;
@@ -81,39 +81,42 @@
     var scope = (root instanceof Element) ? root : document;
     scope.querySelectorAll("table.montrek-datatable").forEach(function(table) {
       if (!DataTable.isDataTable(table)) {
-        var language = JSON.parse(table.dataset.language || "{}");
-        var montrekTexts = language.montrek || {};
-        var resetLink = createResetLink(table, montrekTexts.resetFilters);
+        var resetLink = table.parentElement.querySelector(".mt-datatable-reset");
+        var placeholders = JSON.parse(table.dataset.searchPlaceholders);
         if (DataTable.ColumnControl) {
-          // The searches compare the raw values: numbers with a decimal point,
-          // ISO dates
+          // Columns that DataTables detects as numbers or dates, without a
+          // column option of their own (see DatatableColumnControl)
           var content = DataTable.ColumnControl.content;
-          content.searchNumber.defaults.placeholder = montrekTexts.numberPlaceholder || "";
-          content.searchDateTime.defaults.placeholder = montrekTexts.datePlaceholder || "";
+          content.searchNumber.defaults.placeholder = placeholders.number;
+          content.searchDateTime.defaults.placeholder = placeholders.date;
         }
+        resetLink.addEventListener("click", function() {
+          var api = table.montrekDataTable;
+          api.search("");
+          api.columns().columnControl.searchClear();
+          api.draw();
+        });
         table.montrekDataTable = new DataTable(table, {
-          language: language,
+          language: JSON.parse(table.dataset.language),
           layout: { topEnd: [resetLink, "search"] },
           // ColumnControl's buttons sort: the header itself does not
           ordering: { indicators: false, handler: false },
-          columnDefs: columnControlDefs(table),
+          columnDefs: JSON.parse(table.dataset.columnDefs).concat([ccLabelColumn()]),
           preDrawCallback: function() { return !holdDraw(table); },
         });
         table.montrekDataTable.on("draw", function() {
           restartPolling(table);
-          showFilterState(table, resetLink, montrekTexts.summaryAllRows);
+          showFilterState(table, resetLink);
         });
-        showFilterState(table, resetLink, montrekTexts.summaryAllRows);
+        showFilterState(table, resetLink);
       }
     });
   }
 
-  // The column filter of each column: sorting where the column can be sorted,
-  // the search and the list of its values where it can be filtered. The list
-  // shows each value as the cell's text (data-cc-label), and filters by the
-  // raw value (data-search).
-  function columnControlDefs(table) {
-    var labelColumn = {
+  // The list of a column filter shows each value as the cell's text
+  // (data-cc-label), while it filters by the raw value (data-search).
+  function ccLabelColumn() {
+    return {
       targets: "_all",
       render: function(data, type, row, meta) {
         if (type !== "ccLabel") {
@@ -123,18 +126,6 @@
         return cell ? cell.dataset.ccLabel || "" : "";
       },
     };
-    var defs = Array.from(table.tHead.rows[0].cells).map(function(th, index) {
-      var sortable = th.dataset.orderable !== "false";
-      var filterable = th.dataset.filterable !== "false";
-      var menu = sortable ? ["orderAsc", "orderDesc", "spacer"] : [];
-      var content = sortable ? ["order"] : [];
-      if (filterable) {
-        menu = menu.concat(["search", { extend: "searchList", orthogonal: "ccLabel" }]);
-        content.push(menu);
-      }
-      return { targets: index, columnControl: content };
-    });
-    return defs.concat([labelColumn]);
   }
 
   // The value lists of the column filters are read once: a changed row has to
@@ -155,37 +146,15 @@
     });
   }
 
-  function createResetLink(table, text) {
-    var link = document.createElement("button");
-    link.type = "button";
-    link.className = "btn btn-link btn-sm mt-datatable-reset d-none";
-    link.textContent = text || "Reset filters";
-    link.addEventListener("click", function() {
-      var api = table.montrekDataTable;
-      api.search("");
-      api.columns().columnControl.searchClear();
-      api.draw();
-    });
-    return link;
-  }
-
   // The reset link shows while a filter hides rows; so does the note that the
   // summary row still adds up all rows.
-  function showFilterState(table, resetLink, summaryText) {
+  function showFilterState(table, resetLink) {
     var filtered = isFiltered(table.montrekDataTable);
     resetLink.classList.toggle("d-none", !filtered);
-    var firstSummaryCell = table.querySelector("tfoot.table-summary-row td");
-    if (!firstSummaryCell) {
-      return;
+    var note = table.querySelector("tfoot .mt-summary-all-rows");
+    if (note) {
+      note.classList.toggle("d-none", !filtered);
     }
-    var note = firstSummaryCell.querySelector(".mt-summary-all-rows");
-    if (!note) {
-      note = document.createElement("span");
-      note.className = "mt-summary-all-rows text-muted small ms-1";
-      note.textContent = summaryText || "";
-      firstSummaryCell.appendChild(note);
-    }
-    note.classList.toggle("d-none", !filtered);
   }
 
   // A redraw would drop an open inline editor, which DataTables does not know:

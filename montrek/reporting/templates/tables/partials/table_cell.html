@@ -16,4 +16,7 @@
   {% endif %}
 >
   {{ display_field.display_value }}
+  {% if summary_note and forloop.first %}
+    <span class="mt-summary-all-rows text-muted small ms-1 d-none">{{ summary_note }}</span>
+  {% endif %}
 </td>

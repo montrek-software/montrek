@@ -14,8 +14,7 @@ class DataTableText(LocalizedText):
 class DataTableCaptions(LocalizedTexts):
     """Captions of tables shown as DataTable, with its ColumnControl extension.
 
-    Keys under ``montrek`` are captions of montrek's own additions; DataTables
-    passes them through, so the page reads them with ``api.i18n()``.
+    The ``DataTableText`` members make up the ``language`` option of DataTables.
     """
 
     SEARCH = DataTableText("Search:", "Suchen:", "search")
@@ -131,21 +130,16 @@ class DataTableCaptions(LocalizedTexts):
         "Not empty", "Nicht leer", "columnControl.search.datetime.notEmpty"
     )
 
-    RESET_FILTERS = DataTableText(
-        "Reset filters", "Filter zurücksetzen", "montrek.resetFilters"
-    )
+    # Captions of montrek's own additions to the table. DataTables knows nothing
+    # of them: the table's template renders them (the placeholders, the
+    # column's own options), so they are no members of the language option.
+    RESET_FILTERS = LocalizedText("Reset filters", "Filter zurücksetzen")
     # Note on the summary row while a filter hides rows its totals include
-    SUMMARY_ALL_ROWS = DataTableText(
-        "(all rows)", "(alle Zeilen)", "montrek.summaryAllRows"
-    )
+    SUMMARY_ALL_ROWS = LocalizedText("(all rows)", "(alle Zeilen)")
     # The number search compares the raw value, with a decimal point
-    NUMBER_PLACEHOLDER = DataTableText(
-        "e.g. 1234.5", "z. B. 1234.5", "montrek.numberPlaceholder"
-    )
+    NUMBER_PLACEHOLDER = LocalizedText("e.g. 1234.5", "z. B. 1234.5")
     # Without a date picker, the date search reads ISO dates
-    DATE_PLACEHOLDER = DataTableText(
-        "e.g. 2024-07-13", "z. B. 2024-07-13", "montrek.datePlaceholder"
-    )
+    DATE_PLACEHOLDER = LocalizedText("e.g. 2024-07-13", "z. B. 2024-07-13")
 
     @classmethod
     def language(cls) -> dict[str, Any]:

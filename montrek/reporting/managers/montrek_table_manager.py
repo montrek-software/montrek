@@ -41,6 +41,7 @@ from reporting.dataclasses.table_display_types import TableDisplay
 from reporting.lib.protocols import ReportElementProtocol
 from reporting.managers.excel_export import ExcelSheetMixin
 from reporting.modules.data_frame_filter import DataFrameFilter
+from reporting.modules.datatable_column_control import DatatableColumnControl
 from reporting.modules.mailed_downloads import MailedDownloads
 from reporting.modules.markdown_table import MarkdownTable
 from reporting.modules.summary_row import SummaryRow
@@ -320,6 +321,15 @@ class MontrekTableManagerABC(
                 "initial_order": json.dumps(self._datatable_order(table_elements)),
                 "page_length": self.get_paginate_by(),
                 "language": json.dumps(DataTableCaptions.language()),
+                "column_defs": DatatableColumnControl(table_elements).to_json(),
+                "search_placeholders": json.dumps(
+                    {
+                        "number": str(DataTableCaptions.NUMBER_PLACEHOLDER),
+                        "date": str(DataTableCaptions.DATE_PLACEHOLDER),
+                    }
+                ),
+                "reset_filters_text": DataTableCaptions.RESET_FILTERS,
+                "summary_all_rows_text": DataTableCaptions.SUMMARY_ALL_ROWS,
             },
         )
 
