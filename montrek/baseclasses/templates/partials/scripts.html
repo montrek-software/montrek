@@ -84,8 +84,8 @@
         var resetLink = table.parentElement.querySelector(".mt-datatable-reset");
         var placeholders = JSON.parse(table.dataset.searchPlaceholders);
         if (DataTable.ColumnControl) {
-          // Columns that DataTables detects as numbers or dates, without a
-          // column option of their own (see DatatableColumnControl)
+          // Placeholders of the number and date searches, for the column types
+          // DataTables detects (see DatatableColumnControl)
           var content = DataTable.ColumnControl.content;
           content.searchNumber.defaults.placeholder = placeholders.number;
           content.searchDateTime.defaults.placeholder = placeholders.date;

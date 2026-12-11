@@ -1,6 +1,6 @@
 import json
 
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase
 
 from reporting.dataclasses import table_elements as te
 from reporting.modules.datatable_column_control import DatatableColumnControl
@@ -63,66 +63,32 @@ class TestDatatableColumnControl(SimpleTestCase):
         defs[0]["columnControl"][1][-1]["orthogonal"] = "changed"
         self.assertEqual(defs[1]["columnControl"][1][-1], SEARCH_LIST)
 
-    @override_settings(LANGUAGE_CODE="en-us")
-    def test_number_column_search_has_the_number_placeholder(self):
+    def test_number_and_date_columns_keep_the_plain_search(self):
+        # The type and the placeholder of their search come from DataTables and
+        # the page defaults, so the payload leaves both out
         for element in (
             te.FloatTableElement(name="A", attr="a"),
             te.IntTableElement(name="A", attr="a"),
-            te.EuroTableElement(name="A", attr="a"),
-        ):
-            with self.subTest(element=type(element).__name__):
-                menu = self.column_defs(element)[0]["columnControl"][1]
-                self.assertIn({"extend": "search", "placeholder": "e.g. 1234.5"}, menu)
-                self.assertNotIn(SEARCH, menu)
-
-    @override_settings(LANGUAGE_CODE="en-us")
-    def test_date_column_search_has_the_date_placeholder(self):
-        for element in (
             te.DateTableElement(name="A", attr="a"),
-            te.DateTimeTableElement(name="A", attr="a"),
         ):
             with self.subTest(element=type(element).__name__):
-                menu = self.column_defs(element)[0]["columnControl"][1]
-                self.assertIn(
-                    {"extend": "search", "placeholder": "e.g. 2024-07-13"}, menu
-                )
+                defs = self.column_defs(element)[0]
+                self.assertNotIn("type", defs)
+                self.assertIn(SEARCH, defs["columnControl"][1])
 
-    @override_settings(LANGUAGE_CODE="de")
-    def test_placeholders_follow_the_language(self):
-        menu = self.column_defs(te.FloatTableElement(name="A", attr="a"))[0][
-            "columnControl"
-        ][1]
-        self.assertIn({"extend": "search", "placeholder": "z. B. 1234.5"}, menu)
-
-    def test_placeholder_of_an_unsortable_number_column(self):
-        defs = self.column_defs(
-            te.FloatTableElement(name="A", attr="a", sortable=False)
-        )
-        self.assertEqual(
-            defs[0]["columnControl"],
-            [[{"extend": "search", "placeholder": "e.g. 1234.5"}, SEARCH_LIST]],
-        )
-
-    def test_text_column_search_has_no_placeholder(self):
-        menu = self.column_defs(te.StringTableElement(name="A", attr="a"))[0][
-            "columnControl"
-        ][1]
-        self.assertIn(SEARCH, menu)
+    def test_no_column_declares_a_type_or_a_placeholder(self):
+        payload = DatatableColumnControl(
+            [
+                te.StringTableElement(name="A", attr="a"),
+                te.FloatTableElement(name="B", attr="b"),
+                te.DateTableElement(name="C", attr="c"),
+            ]
+        ).to_json()
+        self.assertNotIn("placeholder", payload)
+        self.assertNotIn('"type"', payload)
 
     def test_payload_is_json_serialisable(self):
         payload = DatatableColumnControl(
             [te.FloatTableElement(name="A", attr="a")]
         ).to_json()
         self.assertEqual(json.loads(payload)[0]["targets"], 0)
-
-    def test_number_column_declares_the_number_type(self):
-        defs = self.column_defs(te.FloatTableElement(name="A", attr="a"))
-        self.assertEqual(defs[0]["type"], "num")
-
-    def test_date_column_declares_the_date_type(self):
-        defs = self.column_defs(te.DateTableElement(name="A", attr="a"))
-        self.assertEqual(defs[0]["type"], "date")
-
-    def test_text_column_leaves_the_type_to_datatables(self):
-        defs = self.column_defs(te.StringTableElement(name="A", attr="a"))
-        self.assertNotIn("type", defs[0])

@@ -131,8 +131,8 @@ class DataTableCaptions(LocalizedTexts):
     )
 
     # Captions of montrek's own additions to the table. DataTables knows nothing
-    # of them: the table's template renders them (the placeholders, the
-    # column's own options), so they are no members of the language option.
+    # of them: the table's template renders them, so they are no members of the
+    # language option.
     RESET_FILTERS = LocalizedText("Reset filters", "Filter zurücksetzen")
     # Note on the summary row while a filter hides rows its totals include
     SUMMARY_ALL_ROWS = LocalizedText("(all rows)", "(alle Zeilen)")
