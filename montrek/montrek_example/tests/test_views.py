@@ -1,4 +1,5 @@
 import datetime
+import json
 import os
 from tempfile import TemporaryDirectory
 from textwrap import dedent
@@ -318,6 +319,16 @@ class TestMontrekExampleAListViewDataTable(MontrekListViewTestCase):
         self.assertEqual(len(table.select("tbody tr")), 11)
         self.assertIsNone(soup.find("nav", attrs={"aria-label": "Pagination"}))
         self.assertNotContains(response, "add_paginate_by")
+
+    @override_settings(LANGUAGE_CODE="de")
+    def test_datatable_speaks_the_configured_language(self):
+        response = self.get_as_datatable()
+
+        soup = BeautifulSoup(response.content, "html.parser")
+        table = soup.find("table", class_="montrek-datatable")
+        language = json.loads(table["data-language"])
+        self.assertEqual(language["search"], "Suchen:")
+        self.assertEqual(language["columnControl"]["orderAsc"], "Aufsteigend sortieren")
 
 
 class TestMontrekExampleAListViewSorting(MontrekListViewTestCase):

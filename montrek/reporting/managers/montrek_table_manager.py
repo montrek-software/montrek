@@ -34,6 +34,7 @@ from reporting.core import reporting_text as rt
 from reporting.core.table_converter import LatexTableConverter
 from reporting.core.text_converter import HtmlTextConverter
 from reporting.dataclasses import table_elements as te
+from reporting.dataclasses.datatable_captions import DataTableCaptions
 from reporting.dataclasses.display_field import DisplayField
 from reporting.dataclasses.summary_row_config import SummaryRowConfig
 from reporting.dataclasses.table_display_types import TableDisplay
@@ -318,6 +319,7 @@ class MontrekTableManagerABC(
                 ),
                 "initial_order": json.dumps(self._datatable_order(table_elements)),
                 "page_length": self.get_paginate_by(),
+                "language": json.dumps(DataTableCaptions.language()),
             },
         )
 

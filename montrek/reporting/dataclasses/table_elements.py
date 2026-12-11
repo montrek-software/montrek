@@ -17,6 +17,7 @@ from baseclasses.constants import LIVE_ROW_PARAM
 from baseclasses.dataclasses.alert import AlertEnum
 from baseclasses.dataclasses.number_shortener import NoShortening, NumberShortenerABC
 from baseclasses.datetime_boundaries import DatetimeBoundaries
+from baseclasses.forms import LocalizedText
 from django.conf import settings
 from django.core.exceptions import FieldDoesNotExist
 from django.template.loader import render_to_string
@@ -64,6 +65,10 @@ class TableElement:
     # Whether the header sorts the table by ``attr``. Turn it off for a column
     # the query cannot order by, e.g. one whose value is computed in Python.
     sortable: bool = field(default=True, kw_only=True)
+    # Whether a DataTable offers a filter on the column; None takes the default
+    # of the class. Unlike sorting, filtering works on any column in the
+    # browser, but needs values that differ from row to row.
+    filterable: bool | None = field(default=None, kw_only=True)
     # Whether a details block in Markdown shows the value as a section of its
     # own below the table, e.g. a long text whose line breaks have to survive.
     markdown_section: bool = field(default=False, kw_only=True)
@@ -74,6 +79,13 @@ class TableElement:
     # Whether the LaTeX cell can wrap onto several lines. Cells that cannot
     # (e.g. labels set in a \colorbox) need their full width in the column.
     latex_wraps: ClassVar[bool] = True
+    filterable_by_default: ClassVar[bool] = True
+
+    @property
+    def is_filterable(self) -> bool:
+        if self.filterable is None:
+            return self.filterable_by_default
+        return self.filterable
 
     @property
     def field_name(self) -> str:
@@ -466,6 +478,7 @@ class BaseLinkTableElement(TableElement, GetDottetAttrsOrArgMixin):
 @dataclass
 class LinkTableElement(BaseLinkTableElement):
     td_classes: ClassVar[TdClassesType] = ["text-center"]
+    filterable_by_default: ClassVar[bool] = False
     icon: str = field(default="cross")
     static_kwargs: dict = field(default_factory=dict)
     icon_latex_map: ClassVar[dict[str, str]] = {
@@ -1074,6 +1087,16 @@ class BooleanTableElement(AttrTableElement):
     attr: str
     td_classes: ClassVar[TdClassesType] = ["text-center"]
     field_template: ClassVar[str | None] = "bool"
+    # The cell shows an icon only; the column filter lists these texts instead
+    yes_label: ClassVar[LocalizedText] = LocalizedText(en="Yes", de="Ja")
+    no_label: ClassVar[LocalizedText] = LocalizedText(en="No", de="Nein")
+
+    def get_display_field(self, obj: Any) -> DisplayField:
+        display_field = super().get_display_field(obj)
+        if not self.empty_value(display_field.value):
+            label = self.yes_label if display_field.value else self.no_label
+            display_field.label = str(label)
+        return display_field
 
     def format_latex(self, value) -> str:
         if value:
@@ -1179,6 +1202,7 @@ class ImageTableElement(AttrTableElement):
     alt: str = "image"
     td_classes: ClassVar[TdClassesType] = ["text-start"]
     field_template: ClassVar[str | None] = "image"
+    filterable_by_default: ClassVar[bool] = False
 
     def get_field_context_data(self, _value: Any, _obj: Any) -> dict[str, Any]:
         return {"alt": self.alt}
@@ -1505,6 +1529,8 @@ class CompDataField(serializers.Field):
 @dataclass
 class ComparisonTableElement(AttrTableElement):
     comp_attr: str = field(default="")
+    # Each cell is a trend of its own, not a value a column filter can list
+    filterable_by_default: ClassVar[bool] = False
     round_ndigits: int = field(default=2)
     good_direction: CompGoodDirection = field(default=CompGoodDirection.STABLE)
     field_template: ClassVar[str | None] = "comparison"
@@ -1563,6 +1589,7 @@ class ComparisonTableElement(AttrTableElement):
 class IconTableElement(AttrTableElement):
     icon: str = field(default="sign-stop")
     field_template: ClassVar[str | None] = "icon"
+    filterable_by_default: ClassVar[bool] = False
     icon_latex_map: ClassVar[dict[str, str]] = {
         "pencil": "pencil",
         "edit": "pencil",
@@ -1580,6 +1607,8 @@ class IconTableElement(AttrTableElement):
 
 
 class SecretStringTableElement(StringTableElement):
+    filterable_by_default: ClassVar[bool] = False
+
     def get_value(self, obj: Any) -> Any:
         value = super().get_value(obj)
         if value is None:

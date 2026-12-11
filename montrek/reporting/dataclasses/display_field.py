@@ -15,6 +15,19 @@ class DisplayField:
     hover_text: str | None
     value: str | float | bool | None
     help_text: str = ""
+    # Text for the column filter where the cell shows no text, e.g. an icon
+    label: str | None = None
+
+    @property
+    def label_value(self) -> str:
+        """The value as the column filter lists it, as plain text. Markup, such
+        as links or badges, keeps only its text; plain text stays literal, as
+        the cell shows it."""
+        if self.label is not None:
+            return self.label
+        if isinstance(self.display_value, SafeString):
+            return html.unescape(strip_tags(self.display_value)).strip()
+        return self.display_value
 
     @property
     def order_value(self) -> str:

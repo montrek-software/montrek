@@ -1,6 +1,7 @@
 import dataclasses
 import datetime
 import io
+import json
 import re
 from decimal import Decimal
 from pathlib import Path
@@ -1366,6 +1367,23 @@ class TestDataTableDisplay(TestCase):
 
     def test_table_without_summary_row_has_no_footer(self):
         self.assertIsNone(self.soup(self.manager()).find("tfoot"))
+
+    def test_icon_link_column_has_no_column_filter(self):
+        headers = self.soup(self.manager()).select("thead th")
+        filterable = [th.get("data-filterable") for th in headers]
+        # Field A to Field E, the icon link, the link text
+        self.assertEqual(filterable, [None] * 5 + ["false", None])
+
+    def test_cells_carry_their_text_for_the_column_filter(self):
+        cells = self.cells_of_row(self.soup(self.manager()), 3)
+        self.assertEqual(cells[0]["data-cc-label"], "row 03")
+        self.assertEqual(cells[4]["data-cc-label"], "3.00€")
+        self.assertEqual(cells[6]["data-cc-label"], "row 03")
+
+    def test_table_carries_the_captions_of_datatables(self):
+        language = json.loads(self.table(self.manager())["data-language"])
+        self.assertEqual(language["search"], "Search:")
+        self.assertEqual(language["montrek"]["resetFilters"], "Reset filters")
 
 
 class TestDataTableFallback(TestCase):
