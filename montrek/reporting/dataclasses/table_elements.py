@@ -17,6 +17,7 @@ from baseclasses.constants import LIVE_ROW_PARAM
 from baseclasses.dataclasses.alert import AlertEnum
 from baseclasses.dataclasses.number_shortener import NoShortening, NumberShortenerABC
 from baseclasses.datetime_boundaries import DatetimeBoundaries
+from baseclasses.forms import LocalizedText
 from django.conf import settings
 from django.core.exceptions import FieldDoesNotExist
 from django.template.loader import render_to_string
@@ -1086,6 +1087,16 @@ class BooleanTableElement(AttrTableElement):
     attr: str
     td_classes: ClassVar[TdClassesType] = ["text-center"]
     field_template: ClassVar[str | None] = "bool"
+    # The cell shows an icon only; the column filter lists these texts instead
+    yes_label: ClassVar[LocalizedText] = LocalizedText(en="Yes", de="Ja")
+    no_label: ClassVar[LocalizedText] = LocalizedText(en="No", de="Nein")
+
+    def get_display_field(self, obj: Any) -> DisplayField:
+        display_field = super().get_display_field(obj)
+        if not self.empty_value(display_field.value):
+            label = self.yes_label if display_field.value else self.no_label
+            display_field.label = str(label)
+        return display_field
 
     def format_latex(self, value) -> str:
         if value:
@@ -1518,6 +1529,8 @@ class CompDataField(serializers.Field):
 @dataclass
 class ComparisonTableElement(AttrTableElement):
     comp_attr: str = field(default="")
+    # Each cell is a trend of its own, not a value a column filter can list
+    filterable_by_default: ClassVar[bool] = False
     round_ndigits: int = field(default=2)
     good_direction: CompGoodDirection = field(default=CompGoodDirection.STABLE)
     field_template: ClassVar[str | None] = "comparison"
