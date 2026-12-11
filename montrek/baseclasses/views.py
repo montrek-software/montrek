@@ -73,6 +73,9 @@ HTMX_STOP_POLLING = 286
 # MontrekApiViewMixin.
 REST_API_QUERY_PARAM = "gen_rest_api"
 
+# Query parameter that opens the filter modal of a table view on page load.
+FILTER_OPEN_PARAM = "filter_open"
+
 
 @require_safe
 def redirect_home(request):
@@ -514,6 +517,8 @@ class MontrekListView(
             if self.manager.show_filter_form
             else []
         )
+        context["active_filter_count"] = self._get_active_filter_count()
+        context["open_filter_modal"] = self.request.GET.get(FILTER_OPEN_PARAM) == "true"
         if self.do_simple_file_upload:
             context["upload_form"] = ViewPlugins.simple_file_upload().get_form()
 
@@ -533,6 +538,10 @@ class MontrekListView(
             )
             for i in range(filter_count)
         ]
+
+    def _get_active_filter_count(self) -> int:
+        session_filter = self.session_data.get("filter", {})
+        return len(session_filter.get(self.session_data["request_path"], {}))
 
     def list_to_csv(self):
         self.record_download(DownloadType.CSV)
@@ -569,7 +578,8 @@ class MontrekListView(
     def add_filter(self):
         request_path = self.session_data["request_path"]
         self.request.session["filter_count"][request_path] += 1
-        return HttpResponseRedirect(self.request.path)
+        # Reopens the filter modal, which the redirect would otherwise close
+        return HttpResponseRedirect(f"{self.request.path}?{FILTER_OPEN_PARAM}=true")
 
     def add_paginate_by(self):
         request_path = self.session_data["request_path"]

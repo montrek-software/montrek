@@ -210,6 +210,7 @@ class TestMontrekListView(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(test_list_view.request.session["filter_count"]["/dummy"], 2)
+        self.assertEqual(response.url, "/dummy?filter_open=true")
 
     def test_get_context_data__raise_error(self):
         test_view = MockMontrekListViewWrongManager("/")

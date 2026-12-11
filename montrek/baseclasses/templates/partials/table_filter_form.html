@@ -1,68 +1,75 @@
 {% load data_table_filters %}
 
-<form method="get" class="w-100">
-  {% for f in filter_forms %}
-  <!-- One row exactly like the old version -->
-    <div class="row mb-1">
-      <!-- FIELD -->
-      <div class="col-lg-3 px-1">
-        <span class="input-group-text bg-primary-light-custom">{% filter_caption "field" %}</span>
-        {{ f.filter_field|add_class:"form-select" }}
+<div class="modal fade"
+     id="id_table_filter_modal"
+     tabindex="-1"
+     aria-labelledby="id_table_filter_modal_title"
+     aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <form method="get" class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="id_table_filter_modal_title">{% filter_caption "filter" %}</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
 
-      <!-- NEGATE -->
-      <div class="col-lg-2 px-1">
-        <span class="input-group-text bg-primary-light-custom">{% filter_caption "negate" %}</span>
-        {{ f.filter_negate|add_class:"form-select" }}
+      <div class="modal-body">
+        {% for f in filter_forms %}
+          <div class="row mb-1">
+            <!-- FIELD -->
+            <div class="col-lg-3 px-1">
+              <span class="input-group-text bg-primary-light-custom">{% filter_caption "field" %}</span>
+              {{ f.filter_field|add_class:"form-select" }}
+            </div>
+
+            <!-- NEGATE -->
+            <div class="col-lg-2 px-1">
+              <span class="input-group-text bg-primary-light-custom">{% filter_caption "negate" %}</span>
+              {{ f.filter_negate|add_class:"form-select" }}
+            </div>
+
+            <!-- LOOKUP -->
+            <div class="col-lg-3 px-1">
+              <span class="input-group-text bg-primary-light-custom">{% filter_caption "lookup" %}</span>
+              {{ f.filter_lookup|add_class:"form-select" }}
+            </div>
+
+            <!-- VALUE -->
+            <div class="col-lg-4 px-1">
+              <span class="input-group-text bg-primary-light-custom">{% filter_caption "value" %}</span>
+              {{ f.filter_value|add_class:"form-control" }}
+            </div>
+          </div>
+        {% endfor %}
       </div>
 
-      <!-- LOOKUP -->
-      <div class="col-lg-3 px-1">
-        <span class="input-group-text bg-primary-light-custom">{% filter_caption "lookup" %}</span>
-        {{ f.filter_lookup|add_class:"form-select" }}
+      <div class="modal-footer">
+        <input type="hidden" id="form-action" name="action" value="">
+        {# First in the DOM so that Enter submits a filter; order-last keeps it rightmost #}
+        <button type="submit"
+                onclick="document.getElementById('form-action').value='filter'"
+                class="btn btn-custom py-0 order-last">
+          {% filter_caption "filter" %}
+        </button>
+        <button type="submit"
+                onclick="document.getElementById('form-action').value='add_filter'"
+                class="btn btn-light-custom py-0"
+                title="{% filter_caption 'add_filter' %}">
+          <i class="bi bi-plus fs-6"></i>
+        </button>
+        <button type="submit"
+                onclick="document.getElementById('form-action').value='reset'"
+                class="btn btn-light-custom py-0">
+          {% filter_caption "reset" %}
+        </button>
       </div>
+    </form>
+  </div>
+</div>
 
-      <!-- VALUE -->
-      <div class="col-lg-4 px-1">
-        <span class="input-group-text bg-primary-light-custom">{% filter_caption "value" %}</span>
-        {{ f.filter_value|add_class:"form-control" }}
-      </div>
-    </div>
-  {% endfor %}
-  <form method="get" class="w-100">
-    <div class="row g-2">
-      <input type="hidden" id="form-action" name="action" value="">
-
-        <div class="col-4 col-lg-9">
-          <button
-            type="submit"
-            onclick="document.getElementById('form-action').value='filter'"
-            class="btn btn-custom py-0"
-          >
-            {% filter_caption "filter" %}
-          </button>
-        </div>
-
-        <div class="col-4 col-lg-2">
-          <button
-            type="submit"
-            onclick="document.getElementById('form-action').value='reset'"
-            class="btn btn-light-custom py-0"
-          >
-            {% filter_caption "reset" %}
-          </button>
-        </div>
-
-        <div class="col-4 col-lg-1">
-          <button
-            type="submit"
-            onclick="document.getElementById('form-action').value='add_filter'"
-            class="btn btn-light-custom py-0"
-            title="{% filter_caption 'add_filter' %}"
-          >
-            <i class="bi bi-plus fs-6"></i>
-          </button>
-        </div>
-    </div>
-  </form>
-</form>
+{% if open_filter_modal %}
+  <script>
+    document.addEventListener("DOMContentLoaded", function () {
+      new bootstrap.Modal(document.getElementById("id_table_filter_modal")).show();
+    });
+  </script>
+{% endif %}
