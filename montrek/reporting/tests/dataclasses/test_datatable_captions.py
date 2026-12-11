@@ -14,7 +14,8 @@ class TestDataTableCaptions(SimpleTestCase):
         self.assertEqual(
             language["columnControl"]["search"]["datetime"]["greater"], "Nach"
         )
-        self.assertEqual(language["montrek"]["resetFilters"], "Filter zurücksetzen")
+        self.assertNotIn("montrek", language)
+        self.assertEqual(str(DataTableCaptions.RESET_FILTERS), "Filter zurücksetzen")
 
     @override_settings(LANGUAGE_CODE="en-us")
     def test_language_is_english_otherwise(self):
@@ -26,7 +27,8 @@ class TestDataTableCaptions(SimpleTestCase):
         self.assertEqual(
             language["columnControl"]["search"]["datetime"]["greater"], "After"
         )
-        self.assertEqual(language["montrek"]["resetFilters"], "Reset filters")
+        self.assertNotIn("montrek", language)
+        self.assertEqual(str(DataTableCaptions.RESET_FILTERS), "Reset filters")
 
     @override_settings(LANGUAGE_CODE="de")
     def test_plural_forms_keep_their_datatables_keys(self):

@@ -2,19 +2,23 @@
   <h3>{{ table_title }}</h3>
 {% endif %}
 <div class="row scrollable-content">
+  <button
+    type="button"
+    class="btn btn-link btn-sm mt-datatable-reset d-none"
+  >{{ reset_filters_text }}</button>
   <table
     class="table table-custom-striped table-bordered table-hover montrek-datatable"
     data-order="{{ initial_order }}"
     data-page-length="{{ page_length }}"
     data-language="{{ language }}"
+    data-column-defs="{{ column_defs }}"
+    data-search-placeholders="{{ search_placeholders }}"
   >
     <thead>
       <tr>
         {% for table_element, help_text in table_headers %}
           <th
             class="{{ table_element.th_classes_str }}"
-            {% if not table_element.sortable %}data-orderable="false"{% endif %}
-            {% if not table_element.is_filterable %}data-filterable="false"{% endif %}
           >{% spaceless %}
             <span>{{ table_element.name }}</span>
             {% include "tables/partials/header_help_icon.html" %}
@@ -29,7 +33,11 @@
     </tbody>
     {% if summary_fields %}
       <tfoot class="table-summary-row">
-        {% include "tables/partials/table_row.html" with cells=summary_fields %}
+        <tr>
+          {% for display_field in summary_fields %}
+            {% include "tables/partials/table_cell.html" with display_field=display_field summary_note=summary_all_rows_text %}
+          {% endfor %}
+        </tr>
       </tfoot>
     {% endif %}
   </table>

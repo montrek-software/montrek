@@ -1340,10 +1340,29 @@ class TestDataTableDisplay(TestCase):
     def test_header_has_no_order_buttons(self):
         self.assertEqual(self.soup(self.manager()).select("thead button"), [])
 
+    def column_defs(self, manager) -> list[dict]:
+        return json.loads(str(self.table(manager)["data-column-defs"]))
+
+    def test_table_carries_the_search_placeholders_of_its_column_types(self):
+        placeholders = json.loads(
+            str(self.table(self.manager())["data-search-placeholders"])
+        )
+        self.assertEqual(
+            placeholders, {"number": "e.g. 1234.5", "date": "e.g. 2024-07-13"}
+        )
+
+    def test_headers_carry_no_options_of_their_column(self):
+        headers = self.soup(self.manager()).select("thead th")
+        for header in headers:
+            self.assertNotIn("data-orderable", header.attrs)
+            self.assertNotIn("data-filterable", header.attrs)
+
     def test_unsortable_columns_cannot_be_ordered(self):
         manager = MockUnsortableColumnDataTableManager({"user_id": self.user.id})
-        headers = self.soup(manager).select("thead th")
-        self.assertEqual([th.get("data-orderable") for th in headers], [None, "false"])
+        defs = self.column_defs(manager)
+        self.assertEqual([d["targets"] for d in defs], [0, 1])
+        self.assertIn("order", defs[0]["columnControl"])
+        self.assertNotIn("order", defs[1]["columnControl"])
 
     def test_starts_unordered_without_order_field(self):
         self.assertEqual(self.table(self.manager())["data-order"], "[]")
@@ -1369,10 +1388,12 @@ class TestDataTableDisplay(TestCase):
         self.assertIsNone(self.soup(self.manager()).find("tfoot"))
 
     def test_icon_link_column_has_no_column_filter(self):
-        headers = self.soup(self.manager()).select("thead th")
-        filterable = [th.get("data-filterable") for th in headers]
+        defs = self.column_defs(self.manager())
         # Field A to Field E, the icon link, the link text
-        self.assertEqual(filterable, [None] * 5 + ["false", None])
+        has_menu = [
+            any(isinstance(entry, list) for entry in d["columnControl"]) for d in defs
+        ]
+        self.assertEqual(has_menu, [True] * 5 + [False, True])
 
     def test_cells_carry_their_text_for_the_column_filter(self):
         cells = self.cells_of_row(self.soup(self.manager()), 3)
@@ -1383,7 +1404,27 @@ class TestDataTableDisplay(TestCase):
     def test_table_carries_the_captions_of_datatables(self):
         language = json.loads(self.table(self.manager())["data-language"])
         self.assertEqual(language["search"], "Search:")
-        self.assertEqual(language["montrek"]["resetFilters"], "Reset filters")
+        self.assertNotIn("montrek", language)
+
+    def test_reset_button_is_there_hidden_with_its_caption(self):
+        button = self.soup(self.manager()).select_one("button.mt-datatable-reset")
+        self.assertIsNotNone(button)
+        self.assertEqual(button.get_text(strip=True), "Reset filters")
+        self.assertIn("d-none", button["class"])
+        self.assertEqual(button["type"], "button")
+
+    def test_summary_row_has_a_hidden_note_in_its_first_cell_only(self):
+        manager = MockSummaryRowDataTableManager({"user_id": self.user.id})
+        cells = self.soup(manager).select("tfoot tr td")
+        notes = [cell.select(".mt-summary-all-rows") for cell in cells]
+        self.assertEqual(len(notes[0]), 1)
+        self.assertEqual(notes[0][0].get_text(strip=True), "(all rows)")
+        self.assertIn("d-none", notes[0][0]["class"])
+        self.assertTrue(all(note == [] for note in notes[1:]))
+
+    def test_body_cells_have_no_summary_note(self):
+        manager = MockSummaryRowDataTableManager({"user_id": self.user.id})
+        self.assertEqual(self.soup(manager).select("tbody .mt-summary-all-rows"), [])
 
 
 class TestDataTableFallback(TestCase):
