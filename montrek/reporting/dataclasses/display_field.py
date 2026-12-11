@@ -17,6 +17,12 @@ class DisplayField:
     help_text: str = ""
 
     @property
+    def label_value(self) -> str:
+        """The value as shown, as plain text: a DataTable's column filter lists
+        it, where links or badges of the cell would be out of place."""
+        return html.unescape(strip_tags(self.display_value)).strip()
+
+    @property
     def order_value(self) -> str:
         """The raw value as DataTables sorts and searches it: not localised, so
         numbers stay numbers and dates sort as ISO strings. Values rendered as

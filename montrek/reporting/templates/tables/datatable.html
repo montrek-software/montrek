@@ -6,6 +6,7 @@
     class="table table-custom-striped table-bordered table-hover montrek-datatable"
     data-order="{{ initial_order }}"
     data-page-length="{{ page_length }}"
+    data-language="{{ language }}"
   >
     <thead>
       <tr>
@@ -13,6 +14,7 @@
           <th
             class="{{ table_element.th_classes_str }}"
             {% if not table_element.sortable %}data-orderable="false"{% endif %}
+            {% if not table_element.is_filterable %}data-filterable="false"{% endif %}
           >{% spaceless %}
             <span>{{ table_element.name }}</span>
             {% include "tables/partials/header_help_icon.html" %}

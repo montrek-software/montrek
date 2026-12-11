@@ -8,6 +8,7 @@
   {% if datatable %}
     data-order="{{ display_field.order_value|force_escape }}"
     data-search="{{ display_field.order_value|force_escape }}"
+    data-cc-label="{{ display_field.label_value|force_escape }}"
   {% endif %}
   {% if display_field.hover_text %}
     data-bs-toggle="tooltip"

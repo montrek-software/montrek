@@ -29,6 +29,16 @@
   integrity="sha384-2JCJ65zPWIsFF9Flk2ZSwukEbtRkZygX6+sTerFFqbL7dwPDVsMf2FR3r3XDAub0"
   crossorigin="anonymous"
 ></script>
+<script
+  src="https://cdn.jsdelivr.net/npm/datatables.net-columncontrol@2.1.3/js/dataTables.columnControl.min.js"
+  integrity="sha384-Q7dY+ESuONj3/cbM4qCX53hESdwRmiGEYigM7OVnF6inIcu3i8AMeI+lJosHo5/w"
+  crossorigin="anonymous"
+></script>
+<script
+  src="https://cdn.jsdelivr.net/npm/datatables.net-columncontrol-bs5@2.1.3/js/columnControl.bootstrap5.min.js"
+  integrity="sha384-Rup35MMlFSjLpjRSuyawqR7jdjfI9oSZLWlSeAzA3rwD6Xexs7QRBBXcdL16+Ov3"
+  crossorigin="anonymous"
+></script>
 <script>
   // Delegated tooltip: one instance covers current and HTMX-swapped elements
   new bootstrap.Tooltip(document.body, { selector: '[data-bs-toggle="tooltip"]' });
@@ -71,12 +81,111 @@
     var scope = (root instanceof Element) ? root : document;
     scope.querySelectorAll("table.montrek-datatable").forEach(function(table) {
       if (!DataTable.isDataTable(table)) {
+        var language = JSON.parse(table.dataset.language || "{}");
+        var montrekTexts = language.montrek || {};
+        var resetLink = createResetLink(table, montrekTexts.resetFilters);
+        if (DataTable.ColumnControl) {
+          // The searches compare the raw values: numbers with a decimal point,
+          // ISO dates
+          var content = DataTable.ColumnControl.content;
+          content.searchNumber.defaults.placeholder = montrekTexts.numberPlaceholder || "";
+          content.searchDateTime.defaults.placeholder = montrekTexts.datePlaceholder || "";
+        }
         table.montrekDataTable = new DataTable(table, {
+          language: language,
+          layout: { topEnd: [resetLink, "search"] },
+          // ColumnControl's buttons sort: the header itself does not
+          ordering: { indicators: false, handler: false },
+          columnDefs: columnControlDefs(table),
           preDrawCallback: function() { return !holdDraw(table); },
         });
-        table.montrekDataTable.on("draw", function() { restartPolling(table); });
+        table.montrekDataTable.on("draw", function() {
+          restartPolling(table);
+          showFilterState(table, resetLink, montrekTexts.summaryAllRows);
+        });
+        showFilterState(table, resetLink, montrekTexts.summaryAllRows);
       }
     });
+  }
+
+  // The column filter of each column: sorting where the column can be sorted,
+  // the search and the list of its values where it can be filtered. The list
+  // shows each value as the cell's text (data-cc-label), and filters by the
+  // raw value (data-search).
+  function columnControlDefs(table) {
+    var labelColumn = {
+      targets: "_all",
+      render: function(data, type, row, meta) {
+        if (type !== "ccLabel") {
+          return data;
+        }
+        var cell = new DataTable.Api(meta.settings).cell(meta.row, meta.col).node();
+        return cell ? cell.dataset.ccLabel || "" : "";
+      },
+    };
+    var defs = Array.from(table.tHead.rows[0].cells).map(function(th, index) {
+      var sortable = th.dataset.orderable !== "false";
+      var filterable = th.dataset.filterable !== "false";
+      var menu = sortable ? ["orderAsc", "orderDesc", "spacer"] : [];
+      var content = sortable ? ["order"] : [];
+      if (filterable) {
+        menu = menu.concat(["search", { extend: "searchList", orthogonal: "ccLabel" }]);
+        content.push(menu);
+      }
+      return { targets: index, columnControl: content };
+    });
+    return defs.concat([labelColumn]);
+  }
+
+  // The value lists of the column filters are read once: a changed row has to
+  // refresh them. They keep the values selected.
+  function refreshColumnLists(api) {
+    if (DataTable.ColumnControl) {
+      api.columns().columnControl.searchList("refresh");
+    }
+  }
+
+  function isFiltered(api) {
+    if (api.search()) {
+      return true;
+    }
+    return api.columns().indexes().toArray().some(function(index) {
+      var column = api.column(index);
+      return !!(column.search.fixed("dtcc") || column.search.fixed("dtcc-list"));
+    });
+  }
+
+  function createResetLink(table, text) {
+    var link = document.createElement("button");
+    link.type = "button";
+    link.className = "btn btn-link btn-sm mt-datatable-reset d-none";
+    link.textContent = text || "Reset filters";
+    link.addEventListener("click", function() {
+      var api = table.montrekDataTable;
+      api.search("");
+      api.columns().columnControl.searchClear();
+      api.draw();
+    });
+    return link;
+  }
+
+  // The reset link shows while a filter hides rows; so does the note that the
+  // summary row still adds up all rows.
+  function showFilterState(table, resetLink, summaryText) {
+    var filtered = isFiltered(table.montrekDataTable);
+    resetLink.classList.toggle("d-none", !filtered);
+    var firstSummaryCell = table.querySelector("tfoot.table-summary-row td");
+    if (!firstSummaryCell) {
+      return;
+    }
+    var note = firstSummaryCell.querySelector(".mt-summary-all-rows");
+    if (!note) {
+      note = document.createElement("span");
+      note.className = "mt-summary-all-rows text-muted small ms-1";
+      note.textContent = summaryText || "";
+      firstSummaryCell.appendChild(note);
+    }
+    note.classList.toggle("d-none", !filtered);
   }
 
   // A redraw would drop an open inline editor, which DataTables does not know:
@@ -137,6 +246,7 @@
     if (e.detail.serverResponse.trim() === "") {
       e.detail.shouldSwap = false;
       api.row(row).remove().draw(false);
+      refreshColumnLists(api);
       return;
     }
     var template = document.createElement("template");
@@ -155,6 +265,7 @@
       cell.innerHTML = incoming.innerHTML;
     });
     api.row(row).invalidate("dom");
+    refreshColumnLists(api);
     var previous = row;
     rows.slice(1).forEach(function(extra) {
       previous.after(extra);

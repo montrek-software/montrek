@@ -2809,3 +2809,39 @@ class TestTableElementMarkdown(TestCase):
                 name="A", attr="a", markdown_section=True
             ).markdown_section
         )
+
+
+class TestTableElementFilterable(TestCase):
+    def test_columns_with_values_are_filterable(self):
+        elements = [
+            te.StringTableElement(name="Name", attr="name"),
+            te.FloatTableElement(name="Value", attr="value"),
+            te.DateTableElement(name="Date", attr="date"),
+            te.LinkTextTableElement(name="Link", url="home", text="name"),
+            te.LabelTableElement(name="Label", attr="label"),
+        ]
+        for element in elements:
+            with self.subTest(element=type(element).__name__):
+                self.assertTrue(element.is_filterable)
+
+    def test_columns_with_the_same_value_in_each_row_are_not_filterable(self):
+        elements = [
+            te.LinkTableElement(name="Edit", url="home", icon="edit"),
+            te.HtmxLinkTableElement(name="Edit", url="home", icon="edit"),
+            te.IconTableElement(name="Icon", attr="icon"),
+            te.ImageTableElement(name="Image", attr="image"),
+            te.SecretStringTableElement(name="Secret", attr="secret"),
+        ]
+        for element in elements:
+            with self.subTest(element=type(element).__name__):
+                self.assertFalse(element.is_filterable)
+
+    def test_a_column_overrides_the_default_of_its_class(self):
+        string = te.StringTableElement(name="Name", attr="name", filterable=False)
+        icon = te.IconTableElement(name="Icon", attr="icon", filterable=True)
+        self.assertFalse(string.is_filterable)
+        self.assertTrue(icon.is_filterable)
+
+    def test_filterable_does_not_follow_sortable(self):
+        element = te.StringTableElement(name="Name", attr="name", sortable=False)
+        self.assertTrue(element.is_filterable)
