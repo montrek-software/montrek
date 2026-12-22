@@ -2855,6 +2855,8 @@ class TestTSAggFuncs(TestCase):
         same value date as the outer row (test_date_2: just 4.5), while
         link_hub_value_date_filter pins the second annotation to test_date_1
         (2.5 and 3.5, mean 3.0) regardless of the outer row's value date."""
+        # A date is only the latest if the hub has time series data on it
+        me_factories.SatTSD2Factory(hub_value_date=self.hvd_2)
         repo = HubDTSLinkAggRepositoryWithLinkHubValueDateFilter(
             {"prev_value_date": self.test_date_1}
         )

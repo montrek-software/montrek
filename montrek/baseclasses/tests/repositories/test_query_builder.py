@@ -679,3 +679,88 @@ class TestQueryBuilderLatestTs(TestCase):
         rows = self._latest_ts_builder([]).build_queryset(timezone.now())
 
         self.assertEqual(list(rows), [])
+
+
+class TestQueryBuilderLatestTsAtReferenceDate(TestCase):
+    """latest_ts=True with data that was loaded at different times."""
+
+    LOADED_FIRST = montrek_time(2024, 12, 1, 15, 49)
+    REFERENCE = montrek_time(2024, 12, 1, 16, 38)
+    LOADED_LATER = montrek_time(2024, 12, 1, 16, 39)
+    EARLIER = datetime.date(2024, 12, 1)
+    LATER = datetime.date(2024, 12, 22)
+
+    def setUp(self):
+        self.hub = TestMontrekHubFactory.create(state_date_start=self.LOADED_FIRST)
+
+    def _load(
+        self, value_date, loaded_at, test_decimal=1, hub=None, **satellite_fields
+    ):
+        hvd = TestHubValueDateFactory.create(
+            hub=hub or self.hub,
+            value_date_list=ValueDateListFactory.create(value_date=value_date),
+        )
+        TestMontrekTimeSeriesSatelliteFactory.create(
+            hub_value_date=hvd,
+            test_decimal=test_decimal,
+            state_date_start=loaded_at,
+            **satellite_fields,
+        )
+
+    def _rows(self, reference_date=REFERENCE, annotate_time_series=True):
+        annotator = Annotator(TestMontrekHub)
+        if annotate_time_series:
+            annotator.subquery_builder_to_annotations(
+                ["test_decimal"],
+                TestMontrekTimeSeriesSatellite,
+                TSSatelliteSubqueryBuilder,
+            )
+        fields = ["value_date"] + ["test_decimal"] * annotate_time_series
+        queryset = QueryBuilder(annotator, {}, latest_ts=True).build_queryset(
+            reference_date
+        )
+        return list(queryset.filter(hub=self.hub).values_list(*fields))
+
+    def test_date_loaded_after_the_reference_date_is_not_the_latest(self):
+        self._load(self.EARLIER, self.LOADED_FIRST, test_decimal=10)
+        self._load(self.LATER, self.LOADED_LATER, test_decimal=22)
+
+        self.assertEqual(self._rows(), [(self.EARLIER, 10)])
+        self.assertEqual(self._rows(timezone.now()), [(self.LATER, 22)])
+
+    def test_undated_row_without_any_date_with_data(self):
+        # The hub factory creates the undated row
+        self._load(self.LATER, self.LOADED_LATER)
+
+        self.assertEqual(self._rows(), [(None, None)])
+
+    def test_hub_without_date_with_data_or_undated_row_is_kept(self):
+        self.hub.hub_value_date.all().delete()
+        self._load(self.EARLIER, self.LOADED_LATER)
+        self._load(self.LATER, self.LOADED_LATER)
+
+        self.assertEqual(self._rows(), [(self.LATER, None)])
+
+    def test_data_counts_without_the_satellite_being_annotated(self):
+        self._load(self.EARLIER, self.LOADED_FIRST)
+        self._load(self.LATER, self.LOADED_LATER)
+
+        self.assertEqual(self._rows(annotate_time_series=False), [(self.EARLIER,)])
+
+    def test_date_whose_data_was_closed_is_not_the_latest(self):
+        self._load(self.EARLIER, self.LOADED_FIRST, test_decimal=10)
+        self._load(self.LATER, self.LOADED_FIRST, state_date_end=self.LOADED_LATER)
+
+        self.assertEqual(self._rows(timezone.now()), [(self.EARLIER, 10)])
+
+
+class TestQueryBuilderLatestTsWithOtherHubLoaded(
+    TestQueryBuilderLatestTsAtReferenceDate
+):
+    """The same with data of another hub loaded before the reference date, so
+    that each hub is searched for data instead of none being searched."""
+
+    def setUp(self):
+        super().setUp()
+        other_hub = TestMontrekHubFactory.create(state_date_start=self.LOADED_FIRST)
+        self._load(self.EARLIER, self.LOADED_FIRST, hub=other_hub)
