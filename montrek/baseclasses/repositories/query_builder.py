@@ -95,7 +95,7 @@ class QueryBuilder:
         if self.hub_scope_pk is not None:
             queryset = queryset.filter(self._hub_scope_filter())
         if self.latest_ts:
-            queryset = self._filter_ts_rows(queryset)
+            queryset = self._filter_ts_rows(queryset, reference_date)
         satellite_aliases_dict: dict[str, Any] = {}
         for satellite_alias in self.annotator.satellite_aliases:
             satellite_aliases_dict.update(
@@ -123,7 +123,7 @@ class QueryBuilder:
             queryset = self._apply_filter(queryset)
         queryset = self._filter_session_data(queryset)
         if not self.latest_ts:
-            queryset = self._filter_ts_rows(queryset)
+            queryset = self._filter_ts_rows(queryset, reference_date)
         queryset = self._apply_order(queryset, order_fields)
         return queryset
 
@@ -143,9 +143,11 @@ class QueryBuilder:
     ) -> QuerySet:
         return queryset.order_by(*order_fields)
 
-    def _filter_ts_rows(self, queryset: QuerySet) -> QuerySet:
+    def _filter_ts_rows(
+        self, queryset: QuerySet, reference_date: datetime.datetime
+    ) -> QuerySet:
         if self.latest_ts:
-            return queryset.filter(IsTrue(self._latest_hub_value_dates()))
+            return queryset.filter(IsTrue(self._latest_hub_value_dates(reference_date)))
         # Use hub_id (direct FK column) instead of the hub_entity_id annotation
         # (which is itself a subquery) to avoid unnecessary nesting.
         non_null_value_date_exists = self.hub_value_date.objects.filter(
@@ -165,12 +167,12 @@ class QueryBuilder:
             )
         return filtered_query
 
-    def _latest_hub_value_dates(self) -> Q:
+    def _latest_hub_value_dates(self, reference_date: datetime.datetime) -> Q:
         """The rows that are their hub's latest ones.
 
-        The latest rows of a hub are its rows on its newest date, or its
-        undated rows if it has no dated one (see
-        ``HubValueDateCopy.latest_rows``). Looked up per hub in an index
+        The latest rows of a hub are its rows on its newest date with data at
+        the reference date (see ``HubValueDateCopy.latest_rows``, also for
+        hubs without such a date). Looked up per hub in an index
         instead of ranking every row of the table, so the cost grows with the
         number of hubs, not with the length of their time series.
 
@@ -181,7 +183,7 @@ class QueryBuilder:
         hubs = self.hub_class.objects.all()
         if self.hub_scope_pk is not None:
             hubs = hubs.filter(self._hub_scope_filter(field="pk"))
-        return HubValueDateCopy.latest_rows(self.hub_value_date, hubs)
+        return HubValueDateCopy.latest_rows(self.hub_value_date, hubs, reference_date)
 
     def _hub_scope_filter(self, field: str = "hub_id") -> Q:
         if isinstance(self.hub_scope_pk, int):

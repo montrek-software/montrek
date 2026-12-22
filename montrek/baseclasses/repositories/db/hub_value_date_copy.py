@@ -1,20 +1,30 @@
+import datetime
 from collections.abc import Iterable
 from dataclasses import dataclass
+from functools import reduce
+from operator import or_
 from typing import cast
 
 from django.apps import apps
 from django.db import connection, models
 from django.db.models import (
+    Case,
     Exists,
     F,
     OuterRef,
     Q,
     QuerySet,
     Subquery,
+    When,
 )
 from django.db.backends.postgresql.psycopg_any import sql
+from django.db.models.functions import Coalesce
 
-from baseclasses.models import HubValueDate, ValueDateList
+from baseclasses.models import (
+    HubValueDate,
+    MontrekTimeSeriesSatelliteABC,
+    ValueDateList,
+)
 
 
 @dataclass(frozen=True)
@@ -43,31 +53,90 @@ class HubValueDateCopy:
             and (not app_labels or model._meta.app_label in app_labels)
         ]
 
-    @staticmethod
-    def latest_rows(hub_value_date_model: type[HubValueDate], hubs: QuerySet) -> Q:
-        """The latest rows of each of the hubs: its rows on its newest date, or
-        its undated rows if it has no dated one. Two id sets, as one condition
-        covering both cases keeps Postgres from looking the rows up per hub in
-        the index on ``(hub, value_date_copy)``."""
+    @classmethod
+    def latest_rows(
+        cls,
+        hub_value_date_model: type[HubValueDate],
+        hubs: QuerySet,
+        reference_date: datetime.datetime,
+    ) -> Q:
+        """The latest rows of each of the hubs: its rows on its newest date
+        with data at the reference date, that is with a version of any of its
+        time series satellites. Without such a date its undated rows, and
+        without those its rows on its newest date, so that no hub drops out.
+        Without time series satellites every date counts.
+
+        Two id sets, as one condition covering dated and undated rows keeps
+        Postgres from looking the rows up per hub in the index on
+        ``(hub, value_date_copy)``."""
         hub_field = cast(models.ForeignKey, hub_value_date_model._meta.get_field("hub"))
         rows = hub_field.related_query_name()
-        dated_rows_of_hub = hub_value_date_model.objects.filter(
-            hub_id=OuterRef("pk"), value_date_copy__isnull=False
-        )
-        latest_date = dated_rows_of_hub.order_by("-value_date_copy").values(
-            "value_date_copy"
-        )[:1]
+        rows_of_hub = hub_value_date_model.objects.filter(hub_id=OuterRef("pk"))
+        dated_rows = rows_of_hub.filter(value_date_copy__isnull=False)
+        undated_rows = rows_of_hub.filter(value_date_copy__isnull=True)
+        newest_first = dated_rows.order_by("-value_date_copy").values("value_date_copy")
+        newest_date = Subquery(newest_first[:1])
+        date_with_data: Subquery | Case = newest_date
+        latest_date: Subquery | Coalesce = newest_date
+        satellites = cls._time_series_satellites(hub_value_date_model)
+        if satellites:
+            # Searching a hub for data walks all of its dates if it has none.
+            # Skip that if nothing at all was loaded by the reference date
+            loaded = cls._any_of(
+                Exists(satellite.filter(state_date_start__lte=reference_date))
+                for satellite, _ in satellites
+            )
+            has_data = cls._any_of(
+                Exists(
+                    satellite.filter(
+                        **{field_name: OuterRef("pk")},
+                        state_date_start__lte=reference_date,
+                        state_date_end__gt=reference_date,
+                    )
+                )
+                for satellite, field_name in satellites
+            )
+            date_with_data = Case(
+                When(loaded, then=Subquery(newest_first.filter(has_data)[:1]))
+            )
+            latest_date = Coalesce(
+                date_with_data,
+                Case(When(~Exists(undated_rows), then=newest_date)),
+            )
         on_latest_date = hubs.filter(
-            **{f"{rows}__value_date_copy": Subquery(latest_date)}
+            **{f"{rows}__value_date_copy": latest_date}
         ).values(f"{rows}__id")
+        # Asking for the newest date with data, rather than whether a row with
+        # data exists, makes Postgres walk (hub, value_date_copy) from the end
         undated = (
-            hubs.filter(~Exists(dated_rows_of_hub))
+            hubs.alias(date_with_data=date_with_data)
+            .filter(date_with_data__isnull=True)
             .filter(
                 **{f"{rows}__isnull": False, f"{rows}__value_date_copy__isnull": True}
             )
             .values(f"{rows}__id")
         )
         return Q(id__in=on_latest_date) | Q(id__in=undated)
+
+    @staticmethod
+    def _time_series_satellites(
+        hub_value_date_model: type[HubValueDate],
+    ) -> list[tuple[QuerySet, str]]:
+        """Per time series satellite of the model, all its versions and the
+        name of its field pointing to the value date row."""
+        relations = [
+            (cast(type[models.Model], relation.related_model), relation.field.name)
+            for relation in hub_value_date_model._meta.related_objects
+        ]
+        return [
+            (satellite._default_manager.all(), field_name)
+            for satellite, field_name in relations
+            if issubclass(satellite, MontrekTimeSeriesSatelliteABC)
+        ]
+
+    @staticmethod
+    def _any_of(conditions: Iterable[Exists]) -> Q:
+        return reduce(or_, map(Q, conditions))
 
     @staticmethod
     def has_column(model: type[HubValueDate]) -> bool:
