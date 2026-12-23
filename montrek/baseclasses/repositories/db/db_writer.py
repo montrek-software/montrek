@@ -1,6 +1,12 @@
+from collections.abc import Callable
 from typing import cast
 
-from baseclasses.models import MontrekSatelliteABC, MontrekTimeSeriesSatelliteABC
+from baseclasses.models import (
+    HubValueDate,
+    MontrekSatelliteABC,
+    MontrekTimeSeriesSatelliteABC,
+)
+from baseclasses.repositories.db.hub_value_date_copy import HubValueDateCopy
 from baseclasses.repositories.db.db_staller import (
     DbStaller,
     StalledDicts,
@@ -41,6 +47,7 @@ class DbWriter:
         self._bulk_update(updated_satellites)
 
     def write_hub_value_dates(self):
+        self._stall_undated_rows()
         new_hub_value_dates = self.db_staller.get_hub_value_dates()
         # bulk_create does not call HubValueDate.save(), which sets the copy
         for hub_value_dates in new_hub_value_dates.values():
@@ -49,6 +56,35 @@ class DbWriter:
                     hub_value_date.value_date_list.value_date
                 )
         self._bulk_create(new_hub_value_dates)
+
+    def _stall_undated_rows(self):
+        """Every hub has an undated row, which is its latest row if it has no
+        data at a date. Hubs saved with a value date only get one here."""
+        model = self.db_staller.hub_value_date_class
+        new_rows = self.db_staller.get_hub_value_dates()[model]
+        hubs = {row.hub.pk: row.hub for row in new_rows}
+        hubs_with_one = {
+            row.hub.pk for row in new_rows if row.value_date_list.value_date is None
+        }
+        new_hubs = {
+            hub.pk for hubs in self.db_staller.get_hubs().values() for hub in hubs
+        }
+        existing_hubs = hubs.keys() - hubs_with_one - new_hubs
+        if existing_hubs:
+            hubs_with_one.update(
+                model.objects.filter(
+                    hub_id__in=existing_hubs, value_date_list__value_date__isnull=True
+                ).values_list("hub_id", flat=True)
+            )
+        hubs_without = [hub for pk, hub in hubs.items() if pk not in hubs_with_one]
+        if not hubs_without:
+            return
+        undated = HubValueDateCopy.undated_value_date()
+        for hub in hubs_without:
+            row = cast(Callable[..., HubValueDate], model)(
+                hub=hub, value_date_list=undated
+            )
+            self.db_staller.stall_hub_value_date(row)
 
     def write_links(self):
         links = self.db_staller.get_links()

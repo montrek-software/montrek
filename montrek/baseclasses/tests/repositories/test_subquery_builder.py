@@ -72,7 +72,7 @@ class TestLinkedSatelliteSubqueryBuilder(TestCase):
         subquery = builder.build(self.reference_date)
         query = bc_test_models.TestHubValueDate.objects.annotate(
             **{"test_id": subquery}
-        )
+        ).order_by("pk")
         self.assertEqual(len(query), 2)
         self.assertEqual(query[0].test_id, self.sat_1.test_id)
         self.assertEqual(query[1].test_id, self.sat_2_2.test_id)
@@ -85,7 +85,7 @@ class TestLinkedSatelliteSubqueryBuilder(TestCase):
         subquery = builder.build(self.reference_date + timezone.timedelta(days=1))
         query = bc_test_models.TestHubValueDate.objects.annotate(
             **{"test_id": subquery}
-        )
+        ).order_by("pk")
         self.assertEqual(len(query), 2)
         self.assertEqual(query[0].test_id, self.sat_1.test_id)
         self.assertEqual(query[1].test_id, self.sat_2_2.test_id)
@@ -93,7 +93,7 @@ class TestLinkedSatelliteSubqueryBuilder(TestCase):
         subquery = builder.build(self.reference_date + timezone.timedelta(days=-1))
         query = bc_test_models.TestHubValueDate.objects.annotate(
             **{"test_id": subquery}
-        )
+        ).order_by("pk")
         self.assertEqual(len(query), 2)
         self.assertEqual(query[0].test_id, self.sat_1.test_id)
         # self.assertEqual(query[1].test_id, self.sat_2_1.test_id)
@@ -106,14 +106,16 @@ class TestLinkedSatelliteSubqueryBuilder(TestCase):
             link_class=bc_test_models.LinkTestMontrekTestLink,
         )
         alias_subquery = builder.build_alias(self.reference_date)
-        query = bc_test_models.TestHubValueDate.objects.alias(
-            linked_sat_pk=alias_subquery
-        ).annotate(
-            test_id=Subquery(
-                bc_test_models.TestLinkSatellite.objects.filter(
-                    pk=OuterRef("linked_sat_pk")
-                ).values("test_id")
+        query = (
+            bc_test_models.TestHubValueDate.objects.alias(linked_sat_pk=alias_subquery)
+            .annotate(
+                test_id=Subquery(
+                    bc_test_models.TestLinkSatellite.objects.filter(
+                        pk=OuterRef("linked_sat_pk")
+                    ).values("test_id")
+                )
             )
+            .order_by("pk")
         )
         self.assertEqual(len(query), 2)
         self.assertEqual(query[0].test_id, self.sat_1.test_id)

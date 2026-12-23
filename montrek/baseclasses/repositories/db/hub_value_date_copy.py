@@ -1,5 +1,5 @@
 import datetime
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from functools import reduce
 from operator import or_
@@ -40,7 +40,10 @@ class HubValueDateCopyFinding:
 
 
 class HubValueDateCopy:
-    """``HubValueDate.value_date_copy`` of all hub value date models."""
+    """``HubValueDate.value_date_copy``, and the undated row every hub has, of
+    all hub value date models."""
+
+    BATCH_SIZE = 5000
 
     def __init__(self, app_labels: Iterable[str] = ()):
         app_labels = set(app_labels)
@@ -59,12 +62,14 @@ class HubValueDateCopy:
         hub_value_date_model: type[HubValueDate],
         hubs: QuerySet,
         reference_date: datetime.datetime,
+        date_range: tuple[datetime.date, datetime.date] | None = None,
     ) -> Q:
         """The latest rows of each of the hubs: its rows on its newest date
         with data at the reference date, that is with a version of any of its
         time series satellites. Without such a date its undated rows, and
         without those its rows on its newest date, so that no hub drops out.
-        Without time series satellites every date counts.
+        Without time series satellites every date counts. With a date range
+        only the dates inside it count.
 
         Two id sets, as one condition covering dated and undated rows keeps
         Postgres from looking the rows up per hub in the index on
@@ -73,6 +78,8 @@ class HubValueDateCopy:
         rows = hub_field.related_query_name()
         rows_of_hub = hub_value_date_model.objects.filter(hub_id=OuterRef("pk"))
         dated_rows = rows_of_hub.filter(value_date_copy__isnull=False)
+        if date_range is not None:
+            dated_rows = dated_rows.filter(value_date_copy__range=date_range)
         undated_rows = rows_of_hub.filter(value_date_copy__isnull=True)
         newest_first = dated_rows.order_by("-value_date_copy").values("value_date_copy")
         newest_date = Subquery(newest_first[:1])
@@ -165,6 +172,50 @@ class HubValueDateCopy:
                 value_date_list__value_date__isnull=False,
             ).update(value_date_copy=Subquery(value_date))
         return filled
+
+    def fill_undated_rows(self) -> dict[type[HubValueDate], int]:
+        """Add the undated row to hubs that only have dated rows, without which
+        they drop out of latest rows whose date range holds none of their dates.
+        Returns the rows added per model."""
+        added = {}
+        for model in self.models:
+            if not self.has_column(model):
+                continue
+            added[model] = 0
+            for hub_ids in self._hubs_without_undated_row(model):
+                undated = self.undated_value_date()
+                factory = cast(Callable[..., HubValueDate], model)
+                model.objects.bulk_create(
+                    [factory(hub_id=pk, value_date_list=undated) for pk in hub_ids]
+                )
+                added[model] += len(hub_ids)
+        return added
+
+    def _hubs_without_undated_row(
+        self, model: type[HubValueDate]
+    ) -> Iterator[list[int]]:
+        """The ids of the hubs with dated rows only, in batches, as a first
+        backfill may cover all hubs of a large table."""
+        with_undated_row = model.objects.filter(
+            hub_id=OuterRef("hub_id"), value_date_list__value_date__isnull=True
+        )
+        hub_ids = (
+            model.objects.filter(~Exists(with_undated_row))
+            .order_by("hub_id")
+            .values_list("hub_id", flat=True)
+            .distinct()
+        )
+        batch = list(hub_ids[: self.BATCH_SIZE])
+        while batch:
+            yield batch
+            batch = list(hub_ids.filter(hub_id__gt=batch[-1])[: self.BATCH_SIZE])
+
+    @staticmethod
+    def undated_value_date() -> ValueDateList:
+        """The row without a date, which undated hub value dates point to."""
+        # Unique does not cover NULL, so there may be several
+        existing = ValueDateList.objects.filter(value_date=None).first()
+        return existing or ValueDateList.objects.create()
 
     def analyze(self) -> list[type[HubValueDate]]:
         """Gather the statistics of the tables with rows but none on the copy.

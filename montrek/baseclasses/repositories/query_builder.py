@@ -1,6 +1,6 @@
 import datetime
 from collections.abc import Collection
-from typing import Any
+from typing import Any, cast
 
 from baseclasses.dataclasses.montrek_message import (
     MontrekMessage,
@@ -84,6 +84,7 @@ class QueryBuilder:
         reference_date: datetime.datetime,
         order_fields: tuple[str, ...] = (),
         apply_filter: bool = True,
+        apply_date_range: bool = True,
     ) -> QuerySet:
         queryset = self.hub_value_date.objects.filter(
             Q(hub__state_date_start__lte=reference_date),
@@ -95,7 +96,7 @@ class QueryBuilder:
         if self.hub_scope_pk is not None:
             queryset = queryset.filter(self._hub_scope_filter())
         if self.latest_ts:
-            queryset = self._filter_ts_rows(queryset, reference_date)
+            queryset = self._filter_ts_rows(queryset, reference_date, apply_date_range)
         satellite_aliases_dict: dict[str, Any] = {}
         for satellite_alias in self.annotator.satellite_aliases:
             satellite_aliases_dict.update(
@@ -121,8 +122,11 @@ class QueryBuilder:
         )
         if apply_filter:
             queryset = self._apply_filter(queryset)
-        queryset = self._filter_session_data(queryset)
+        # With latest_ts the date range is applied while choosing the latest
+        # row: filtering afterwards would drop hubs with newer data.
         if not self.latest_ts:
+            if apply_date_range:
+                queryset = self._filter_session_data(queryset)
             queryset = self._filter_ts_rows(queryset, reference_date)
         queryset = self._apply_order(queryset, order_fields)
         return queryset
@@ -144,10 +148,14 @@ class QueryBuilder:
         return queryset.order_by(*order_fields)
 
     def _filter_ts_rows(
-        self, queryset: QuerySet, reference_date: datetime.datetime
+        self,
+        queryset: QuerySet,
+        reference_date: datetime.datetime,
+        apply_date_range: bool = True,
     ) -> QuerySet:
         if self.latest_ts:
-            return queryset.filter(IsTrue(self._latest_hub_value_dates(reference_date)))
+            latest_rows = self._latest_hub_value_dates(reference_date, apply_date_range)
+            return queryset.filter(IsTrue(latest_rows))
         # Use hub_id (direct FK column) instead of the hub_entity_id annotation
         # (which is itself a subquery) to avoid unnecessary nesting.
         non_null_value_date_exists = self.hub_value_date.objects.filter(
@@ -167,12 +175,15 @@ class QueryBuilder:
             )
         return filtered_query
 
-    def _latest_hub_value_dates(self, reference_date: datetime.datetime) -> Q:
+    def _latest_hub_value_dates(
+        self, reference_date: datetime.datetime, apply_date_range: bool
+    ) -> Q:
         """The rows that are their hub's latest ones.
 
         The latest rows of a hub are its rows on its newest date with data at
         the reference date (see ``HubValueDateCopy.latest_rows``, also for
-        hubs without such a date). Looked up per hub in an index
+        hubs without such a date). With ``apply_date_range`` only the dates in
+        the session date range count. Looked up per hub in an index
         instead of ranking every row of the table, so the cost grows with the
         number of hubs, not with the length of their time series.
 
@@ -183,18 +194,30 @@ class QueryBuilder:
         hubs = self.hub_class.objects.all()
         if self.hub_scope_pk is not None:
             hubs = hubs.filter(self._hub_scope_filter(field="pk"))
-        return HubValueDateCopy.latest_rows(self.hub_value_date, hubs, reference_date)
+        date_range = self._session_date_range() if apply_date_range else None
+        return HubValueDateCopy.latest_rows(
+            self.hub_value_date, hubs, reference_date, date_range
+        )
 
     def _hub_scope_filter(self, field: str = "hub_id") -> Q:
         if isinstance(self.hub_scope_pk, int):
             return Q(**{field: self.hub_scope_pk})
         return Q(**{f"{field}__in": list(self.hub_scope_pk or ())})
 
-    def _filter_session_data(self, queryset: QuerySet) -> QuerySet:
+    def _session_date_range(self) -> tuple[datetime.date, datetime.date] | None:
+        """The first and last value date of the session, None if no time series
+        fields are annotated, which the range would apply to."""
         if not self.annotator.get_ts_satellite_classes():
-            return queryset
-        end_date = self._to_local_date(self.session_end_date)
+            return None
         start_date = self._to_local_date(self.session_start_date)
+        end_date = self._to_local_date(self.session_end_date)
+        return cast(tuple[datetime.date, datetime.date], (start_date, end_date))
+
+    def _filter_session_data(self, queryset: QuerySet) -> QuerySet:
+        date_range = self._session_date_range()
+        if date_range is None:
+            return queryset
+        start_date, end_date = date_range
         return queryset.filter(
             (Q(value_date__lte=end_date) & Q(value_date__gte=start_date))
             | Q(value_date__isnull=True)
