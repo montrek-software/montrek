@@ -13,10 +13,12 @@ document_downloaded = Signal()
 
 def fill_hub_value_date_copies(verbosity: int = 1, **kwargs) -> None:
     """After every migrate: rows written before ``value_date_copy`` existed
-    get their copy, so no app needs a data migration for it, and tables
-    without statistics on the copy are analyzed."""
+    get their copy, and hubs without an undated row get one, so no app needs a
+    data migration for it, and tables without statistics on the copy are
+    analyzed."""
     hub_value_date_copy = HubValueDateCopy()
     filled = hub_value_date_copy.fill()
+    added = hub_value_date_copy.fill_undated_rows()
     analyzed = hub_value_date_copy.analyze()
     stdout = kwargs.get("stdout") or sys.stdout
     if verbosity < 1:
@@ -26,6 +28,9 @@ def fill_hub_value_date_copies(verbosity: int = 1, **kwargs) -> None:
             stdout.write(
                 f"  Filled value_date_copy of {rows} {model._meta.label} row(s)\n"
             )
+    for model, rows in added.items():
+        if rows:
+            stdout.write(f"  Added {rows} undated {model._meta.label} row(s)\n")
     for model in analyzed:
         stdout.write(f"  Analyzed {model._meta.label}\n")
 

@@ -375,8 +375,12 @@ class MontrekRepository:
         # holds a past state, so it must never be written back into the view
         # model: that would rewrite the whole table and hand the past state to
         # every later present-state read.
+        # The view model is read by all users, whatever their date range
         query = self.query_builder.build_queryset(
-            self.reference_date, self.order_fields(), apply_filter=apply_filter
+            self.reference_date,
+            self.order_fields(),
+            apply_filter=apply_filter,
+            apply_date_range=not update_view_model,
         )
         self._debug_logging("End receive")
         return query
