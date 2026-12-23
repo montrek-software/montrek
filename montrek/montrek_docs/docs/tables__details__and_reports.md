@@ -106,6 +106,10 @@ The pk in the URL of a `MontrekDetailView` is the pk of a hub, or of a hub value
 - A hub that is not valid at the reference date raises `MontrekNoValidDataError`: the user is sent to `HOME_URL` with the message "No valid data at YYYY-MM-DD", a REST request gets it as a JSON 404.
 - An unknown pk, or a hub the repository leaves out, raises `DoesNotExist`, which a details view answers with a 404.
 
+## Title of a details page
+
+A `MontrekDetailsPage` reads the row for its title with `receive_by_pk()` and the session data of the view, so the title follows the `reference_date` of the data below it, on every view using the page. A history view drops the `reference_date`, as its tables list every version anyway.
+
 ## Markdown
 
 `to_markdown()` renders a table or a details block as GitHub flavoured Markdown, e.g. for the body of an issue on a forge or as context for a language model.
