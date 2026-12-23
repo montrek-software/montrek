@@ -1,4 +1,5 @@
 from django.http.response import HttpResponseBase
+from baseclasses.models import HubValueDate
 from baseclasses.repositories.db.db_creator import DataDict
 from baseclasses.repositories.montrek_repository import MontrekRepository
 from typing import Any
@@ -38,11 +39,15 @@ class MontrekManager:
         return object_query
 
     def get_object_from_pk(self, pk: int):
-        try:
-            return self.repository.receive().get(pk=pk)
-        except self.repository.hub_class.get_hub_value_date_model().DoesNotExist:
-            hub_value_date = self.repository.get_hub_value_date_object(pk)
-            return self.repository.receive().get(hub=hub_value_date.hub)
+        return self.repository.receive_by_pk(pk)
+
+    @classmethod
+    def get_object_from_hub_pk(
+        cls, session_data: dict[str, Any], hub_pk: int
+    ) -> HubValueDate:
+        """The row of a hub for a caller that has no manager yet, as one built
+        for that row needs it to exist."""
+        return cls.repository_class(dict(session_data)).receive_by_hub_pk(hub_pk)
 
     def get_object_from_pk_as_dict(self, pk: int) -> dict:
         object_query = self.get_object_from_pk(pk)
@@ -114,3 +119,6 @@ class MontrekTableManagerBase(MontrekManager):
 class MontrekDetailsManagerBase(MontrekManager):
     """Base of the managers a ``MontrekDetailView`` renders, see
     ``MontrekTableManagerBase``."""
+
+    # The row the details are shown of
+    object_query: Any = None

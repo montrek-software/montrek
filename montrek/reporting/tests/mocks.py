@@ -1,5 +1,5 @@
 import datetime
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, cast
 
@@ -224,23 +224,6 @@ class MockQuerySet:
         return self.items[0]
 
 
-@dataclass
-class MockHub:
-    pk: int = 1
-
-
-@dataclass
-class MockHubValueDate:
-    """Stand-in for the HubValueDate a pk is resolved through.
-
-    ``MontrekManager.get_object_from_pk`` looks the pk up as a HubValueDate and
-    then fetches the row by its hub, so a repository mock has to offer both.
-    """
-
-    pk: int = 1
-    hub: MockHub = field(default_factory=MockHub)
-
-
 class MockRepository:
     display_field_names = {"field_a": "Repository Field A"}
     field_help_texts = {"field_b": "Help for field B"}
@@ -250,9 +233,6 @@ class MockRepository:
 
     def get_all_fields(self) -> list[str]:
         return ["field_a", "field_b", "field_c", "field_d", "field_e"]
-
-    def get_hub_value_date_object(self, pk: int) -> MockHubValueDate:
-        return MockHubValueDate(pk=pk)
 
     def receive(self):
         return MockQuerySet(
@@ -266,6 +246,9 @@ class MockRepository:
             MockData("b", 2, 2.0, datetime.datetime(2024, 7, 13), Decimal(2.2)),
             MockData("c", 3, 3.0, datetime.datetime(2024, 7, 13), Decimal(3)),
         )
+
+    def receive_by_pk(self, pk: int):
+        return self.receive().get(pk=pk)
 
     def set_order_fields(self, value):
         self._order_field = value

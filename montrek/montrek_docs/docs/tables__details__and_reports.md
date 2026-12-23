@@ -98,6 +98,14 @@ class HubCTableManager(MontrekTableManager):
 - A table with `is_large = True` cannot show a sum row; defining such a manager raises `ImproperlyConfigured`.
 - The row is shown in the HTML, PDF and LaTeX table, in the Markdown table and in the Excel download, with the totals as numbers. CSV and JSON leave it out, as programs reading them would count it as a row.
 
+## Which row a details view shows
+
+The pk in the URL of a `MontrekDetailView` is the pk of a hub, or of a hub value date with `is_hub_based = False`. Look rows up with `MontrekManager.get_object_from_pk()`, or `receive_by_pk()` and `receive_by_hub_pk()` of the repository, rather than with `receive().get(pk=...)`, which fails for a row that another one supersedes.
+
+- The row with the requested pk is returned if `receive()` holds it. Otherwise it is the row of the hub on its newest date, within the session date range, that has data at the reference date; without such a date it is the undated row, whose time series fields are empty. The table filter is not applied.
+- A hub that is not valid at the reference date raises `MontrekNoValidDataError`: the user is sent to `HOME_URL` with the message "No valid data at YYYY-MM-DD", a REST request gets it as a JSON 404.
+- An unknown pk, or a hub the repository leaves out, raises `DoesNotExist`, which a details view answers with a 404.
+
 ## Markdown
 
 `to_markdown()` renders a table or a details block as GitHub flavoured Markdown, e.g. for the body of an issue on a forge or as context for a language model.

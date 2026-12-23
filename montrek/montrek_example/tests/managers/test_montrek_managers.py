@@ -17,7 +17,10 @@ from baseclasses.managers.montrek_manager import (
     MontrekManagerNotImplemented,
 )
 from montrek_example.models import example_models as me_models
-from montrek_example.repositories.hub_c_repository import HubCRepository
+from montrek_example.repositories.hub_c_repository import (
+    HubCRepository,
+    HubCRepositoryViewModel,
+)
 from montrek_example.tests.factories import montrek_example_factories as me_factories
 
 
@@ -246,6 +249,26 @@ class TestMontrekManagerGetObjectFromPk(TestCase):
         as_dict = HubCManager().get_object_from_pk_as_dict(self.hub_value_date.pk)
 
         self.assertEqual(as_dict["field_tsc3_str"], "dated")
+
+    def test_row_is_read_from_the_view_model(self):
+        repository_class = HubCRepositoryViewModel
+        dated = self._dated_hub_value_date("2026-06-30")
+        repository_class({}).store_in_view_model()
+
+        for row in (
+            repository_class().receive_by_pk(self.hub_value_date.pk),
+            repository_class().receive_by_hub_pk(self.hub.pk),
+        ):
+            self.assertIsInstance(row, repository_class.view_model)
+            self.assertEqual(row.pk, dated.pk)
+
+    def test_view_model_without_the_undated_row_is_bypassed(self):
+        me_factories.CHubValueDateFactory(hub=self.hub, value_date="2026-06-30")
+        HubCRepositoryViewModel({}).store_in_view_model()
+
+        row = HubCRepositoryViewModel().receive_by_pk(self.hub_value_date.pk)
+
+        self.assertEqual((row.pk, row.value_date), (self.hub_value_date.pk, None))
 
     def test_unknown_pk_raises_does_not_exist(self):
         with self.assertRaises(me_models.CHubValueDate.DoesNotExist):

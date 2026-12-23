@@ -7,7 +7,10 @@ from collections.abc import Callable, Collection, Iterable, Mapping
 
 import pandas as pd
 from baseclasses.dataclasses.montrek_message import MontrekMessage
-from baseclasses.errors.montrek_user_error import MontrekError
+from baseclasses.errors.montrek_user_error import (
+    MontrekError,
+    MontrekNoValidDataError,
+)
 from baseclasses.forms import LocalizedText
 from baseclasses.models import (
     HubValueDate,
@@ -22,6 +25,7 @@ from baseclasses.repositories.db.db_creator import DataDict, DbCreator
 from baseclasses.repositories.db.db_data_frame import DbDataFrame
 from baseclasses.repositories.db.db_staller import DbStaller
 from baseclasses.repositories.db.db_writer import DbWriter
+from baseclasses.repositories.db.hub_value_date_copy import HubValueDateCopy
 from baseclasses.repositories.query_builder import QueryBuilder
 from baseclasses.repositories.subquery_builder import (
     AnnotationContext,
@@ -67,6 +71,10 @@ INVALID_REFERENCE_DATE_TEXT = LocalizedText(
     de="„{value}“ ist kein gültiges Datum für den Datenstand (reference_date). "
     "Bitte im Format JJJJ-MM-TT angeben.",
 )
+NO_VALID_DATA_TEXT = LocalizedText(
+    en="No valid data at {date}",
+    de="Keine gültigen Daten zum {date}",
+)
 
 
 @dataclass
@@ -108,7 +116,7 @@ class MontrekRepository:
             self.session_end_date,
             messages=self.messages,
         )
-        self._reference_date = None
+        self._reference_date: datetime.datetime | None = None
         self.calculated_fields: list[str] = []
         self.linked_fields: list[str] = []
         self.set_annotations()
@@ -201,6 +209,74 @@ class MontrekRepository:
 
     def receive(self, apply_filter: bool = True) -> QuerySet:
         return self.receive_raw(apply_filter, False).select_related("hub")
+
+    def receive_by_pk(self, pk: int) -> HubValueDate:
+        """The row with this hub value date pk or, if ``receive()`` does not
+        return it, the row of its hub as ``receive_by_hub_pk`` chooses it. The
+        table filter is not applied.
+
+        Raises ``DoesNotExist`` for an unknown pk and for a hub the repository
+        excludes, ``MontrekNoValidDataError`` for a hub that is not valid at
+        the reference date."""
+        hub = cast(MontrekHubABC, self.get_hub_value_date_object(pk).hub)
+        rows = self.receive_for_hubs(hub.pk, apply_filter=False)
+        return rows.filter(pk=pk).first() or self._current_row(hub, rows)
+
+    def receive_by_hub_pk(self, hub_pk: int) -> HubValueDate:
+        """The row of the hub on its newest date, within the session date
+        range, with data at the reference date; without such a date its
+        undated row. Raises as ``receive_by_pk`` does."""
+        hub = self.hub_class.objects.get(pk=hub_pk)
+        rows = self.receive_for_hubs(hub.pk, apply_filter=False)
+        return self._current_row(hub, rows)
+
+    def _current_row(self, hub: MontrekHubABC, rows: QuerySet) -> HubValueDate:
+        latest = HubValueDateCopy.latest_rows(
+            self.query_builder.hub_value_date,
+            self.hub_class.objects.filter(pk=hub.pk),
+            self.reference_date,
+            self.query_builder.session_date_range(),
+        )
+        row = rows.filter(latest).order_by("-pk").first()
+        if row is None and self._drops_undated_rows():
+            latest_rows = self._receive_latest_rows(hub)
+            row = latest_rows.filter(latest).order_by("-pk").first()
+        if row is None:
+            # The repository leaves out the latest row, e.g. one with static
+            # fields only holds the undated row
+            newest_first = F("value_date").desc(nulls_last=True)
+            row = rows.order_by(newest_first, "-pk").first()
+        if row is None:
+            self._raise_if_hub_not_valid(hub)
+            raise self.query_builder.hub_value_date.DoesNotExist(
+                f"{self.__class__.__name__} returns no row for hub {hub.pk}"
+            )
+        return row
+
+    def _drops_undated_rows(self) -> bool:
+        """True if ``receive()`` returns the time series: it then leaves out
+        the undated row of a hub with dates, even if none of them has data or
+        is in the session date range."""
+        return not self.latest_ts and bool(self.annotator.get_ts_satellite_classes())
+
+    def _receive_latest_rows(self, hub: MontrekHubABC) -> QuerySet:
+        """``receive_for_hubs()`` as if ``latest_ts`` was set. The reference
+        date is pinned, as a view model lacks the undated row as well."""
+        pinned_reference_date = self._reference_date
+        self._reference_date = self.reference_date
+        self.query_builder.latest_ts = True
+        try:
+            return self.receive_for_hubs(hub.pk, apply_filter=False)
+        finally:
+            self.query_builder.latest_ts = self.latest_ts
+            self._reference_date = pinned_reference_date
+
+    def _raise_if_hub_not_valid(self, hub: MontrekHubABC) -> None:
+        reference_date = self._ensure_aware_datetime(self.reference_date)
+        if hub.state_date_start <= reference_date < hub.state_date_end:
+            return
+        date = timezone.localtime(reference_date).date().isoformat()
+        raise MontrekNoValidDataError(str(NO_VALID_DATA_TEXT).format(date=date))
 
     def receive_for_hubs(
         self, hub_pks: int | Collection[int], apply_filter: bool = True
