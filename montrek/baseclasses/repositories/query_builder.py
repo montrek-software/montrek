@@ -182,7 +182,8 @@ class QueryBuilder:
 
         The latest rows of a hub are its rows on its newest date with data at
         the reference date (see ``HubValueDateCopy.latest_rows``, also for
-        hubs without such a date). Looked up per hub in an index
+        hubs without such a date). With ``apply_date_range`` only the dates in
+        the session date range count. Looked up per hub in an index
         instead of ranking every row of the table, so the cost grows with the
         number of hubs, not with the length of their time series.
 

@@ -5,8 +5,8 @@ from baseclasses.models import (
     HubValueDate,
     MontrekSatelliteABC,
     MontrekTimeSeriesSatelliteABC,
-    ValueDateList,
 )
+from baseclasses.repositories.db.hub_value_date_copy import HubValueDateCopy
 from baseclasses.repositories.db.db_staller import (
     DbStaller,
     StalledDicts,
@@ -74,7 +74,7 @@ class DbWriter:
         ]
         if not hubs_without:
             return
-        undated = ValueDateList.undated()
+        undated = HubValueDateCopy.undated_value_date()
         for hub in hubs_without:
             row = cast(Callable[..., HubValueDate], model)(
                 hub=hub, value_date_list=undated

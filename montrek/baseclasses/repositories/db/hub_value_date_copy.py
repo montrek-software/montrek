@@ -188,7 +188,7 @@ class HubValueDateCopy:
                 .distinct()
             )
             if hub_ids:
-                undated = ValueDateList.undated()
+                undated = self.undated_value_date()
                 factory = cast(Callable[..., HubValueDate], model)
                 model.objects.bulk_create(
                     factory(hub_id=hub_id, value_date_list=undated)
@@ -196,6 +196,13 @@ class HubValueDateCopy:
                 )
             added[model] = len(hub_ids)
         return added
+
+    @staticmethod
+    def undated_value_date() -> ValueDateList:
+        """The row without a date, which undated hub value dates point to."""
+        # Unique does not cover NULL, so there may be several
+        existing = ValueDateList.objects.filter(value_date=None).first()
+        return existing or ValueDateList.objects.create()
 
     def analyze(self) -> list[type[HubValueDate]]:
         """Gather the statistics of the tables with rows but none on the copy.

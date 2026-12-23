@@ -65,12 +65,6 @@ class ValueDateList(models.Model):
     # Unique, so already indexed
     value_date = models.DateField(unique=True, null=True, blank=True)
 
-    @classmethod
-    def undated(cls) -> "ValueDateList":
-        """The row without a date, which undated hub value dates point to."""
-        # Unique does not cover NULL, so there may be several
-        return cls.objects.filter(value_date=None).first() or cls.objects.create()
-
     def __str__(self):
         return f"value_date: {self.value_date}"
 
