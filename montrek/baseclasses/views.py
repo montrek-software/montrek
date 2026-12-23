@@ -657,6 +657,14 @@ class MontrekTemplateView(
 class MontrekHistoryListView(MontrekTemplateView):
     template_name = "montrek_history.html"
 
+    def view_dependent_session_data(
+        self, session_data: SessionDataType
+    ) -> SessionDataType:
+        # The history lists every version, so the title and the overview above
+        # it show the current state even if a reference date is given
+        session_data.pop("reference_date", None)
+        return session_data
+
     def get_template_context(self) -> dict:
         history_querysets = self.manager.repository.get_history_queryset(
             pk=self.kwargs["pk"]
