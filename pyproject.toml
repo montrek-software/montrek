@@ -17,7 +17,7 @@ module = [
   "debug_toolbar.*",
   "decouple.*",
   "django_pandas.*",
-  "docxtpl.*",
+  "docform.*",
   "encrypted_fields.*",
   "faker_marketdata.*",
   "google_auth_oauthlib.*",
