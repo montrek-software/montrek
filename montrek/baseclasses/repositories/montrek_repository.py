@@ -369,6 +369,7 @@ class MontrekRepository:
             # reference date -- from session_data or through the setter -- has
             # to bypass it.
             and self.explicit_reference_date is None
+            and not self._is_limited_to_session_dates()
         ):
             return self.get_view_model_query(apply_filter=apply_filter)
         # A query that bypassed the view model for a pinned reference date
@@ -384,6 +385,16 @@ class MontrekRepository:
         )
         self._debug_logging("End receive")
         return query
+
+    def _is_limited_to_session_dates(self) -> bool:
+        """True if the session date range decides which rows are returned. The
+        view model holds the rows of all dates, with ``latest_ts`` only the
+        newest per hub, so the rows of a range cannot be read from it."""
+        return (
+            self.consider_session_dates
+            and not {"start_date", "end_date"}.isdisjoint(self.session_data)
+            and bool(self.annotator.get_ts_satellite_classes())
+        )
 
     def get_view_model_query(self, apply_filter: bool = True) -> QuerySet:
         if self.view_model is None:

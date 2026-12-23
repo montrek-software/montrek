@@ -1,5 +1,5 @@
 import datetime
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from functools import reduce
 from operator import or_
@@ -42,6 +42,8 @@ class HubValueDateCopyFinding:
 class HubValueDateCopy:
     """``HubValueDate.value_date_copy``, and the undated row every hub has, of
     all hub value date models."""
+
+    BATCH_SIZE = 5000
 
     def __init__(self, app_labels: Iterable[str] = ()):
         app_labels = set(app_labels)
@@ -179,23 +181,34 @@ class HubValueDateCopy:
         for model in self.models:
             if not self.has_column(model):
                 continue
-            undated_hubs = model.objects.filter(
-                value_date_list__value_date__isnull=True
-            ).values("hub_id")
-            hub_ids = list(
-                model.objects.exclude(hub_id__in=undated_hubs)
-                .values_list("hub_id", flat=True)
-                .distinct()
-            )
-            if hub_ids:
+            added[model] = 0
+            for hub_ids in self._hubs_without_undated_row(model):
                 undated = self.undated_value_date()
                 factory = cast(Callable[..., HubValueDate], model)
                 model.objects.bulk_create(
-                    factory(hub_id=hub_id, value_date_list=undated)
-                    for hub_id in hub_ids
+                    [factory(hub_id=pk, value_date_list=undated) for pk in hub_ids]
                 )
-            added[model] = len(hub_ids)
+                added[model] += len(hub_ids)
         return added
+
+    def _hubs_without_undated_row(
+        self, model: type[HubValueDate]
+    ) -> Iterator[list[int]]:
+        """The ids of the hubs with dated rows only, in batches, as a first
+        backfill may cover all hubs of a large table."""
+        with_undated_row = model.objects.filter(
+            hub_id=OuterRef("hub_id"), value_date_list__value_date__isnull=True
+        )
+        hub_ids = (
+            model.objects.filter(~Exists(with_undated_row))
+            .order_by("hub_id")
+            .values_list("hub_id", flat=True)
+            .distinct()
+        )
+        batch = list(hub_ids[: self.BATCH_SIZE])
+        while batch:
+            yield batch
+            batch = list(hub_ids.filter(hub_id__gt=batch[-1])[: self.BATCH_SIZE])
 
     @staticmethod
     def undated_value_date() -> ValueDateList:

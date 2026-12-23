@@ -1,8 +1,9 @@
 import datetime
+from unittest.mock import patch
 
-import pandas as pd
 from django.test import TestCase
 
+from baseclasses.repositories.db.hub_value_date_copy import HubValueDateCopy
 from baseclasses.repositories.montrek_repository import MontrekRepository
 from baseclasses.signals import fill_hub_value_date_copies
 from baseclasses.testing.models import (
@@ -13,11 +14,11 @@ from baseclasses.testing.models import (
 )
 from baseclasses.tests.factories.baseclass_factories import (
     TestHubValueDateFactory,
+    TestMontrekHubFactory,
     TestMontrekSatelliteFactory,
     TestMontrekTimeSeriesSatelliteFactory,
 )
 from baseclasses.tests.factories.montrek_factory_schemas import ValueDateListFactory
-from montrek_example.models import example_models as me_models
 from user.tests.factories.montrek_user_factories import MontrekUserFactory
 
 IN_RANGE = datetime.date(2024, 1, 15)
@@ -39,14 +40,6 @@ class LatestRepository(MontrekRepository):
 
 class TimeSeriesRepository(LatestRepository):
     latest_ts = False
-
-
-class StaticAndTimeSeriesRepository(MontrekRepository):
-    hub_class = me_models.HubC
-
-    def set_annotations(self):
-        self.add_satellite_fields_annotations(me_models.SatC1, ["field_c1_str"])
-        self.add_satellite_fields_annotations(me_models.SatTSC2, ["field_tsc2_float"])
 
 
 class LatestRowTestCase(TestCase):
@@ -121,25 +114,24 @@ class TestNewHubGetsAnUndatedRow(TestCase):
             [("New", None)],
         )
 
-    def test_hub_created_from_static_and_time_series_data_frame_gets_one(self):
-        repository = StaticAndTimeSeriesRepository(self.session_data)
-        data_frame = pd.DataFrame(
-            {
-                "field_c1_str": ["New"],
-                "value_date": [IN_RANGE],
-                "field_tsc2_float": [1.0],
-            }
-        )
+    def test_hub_without_any_row_getting_its_first_date(self):
+        hub = TestMontrekSatelliteFactory.create(test_name="Old").hub_entity
+        hub.hub_value_date.all().delete()
+        repository = LatestRepository(self.session_data)
 
-        hub = repository.create_by_data_frame(data_frame)[0]
+        for test_decimal in (2, 3):
+            repository.create_by_dict(
+                {
+                    "hub_entity_id": hub.pk,
+                    "value_date": AFTER_RANGE + datetime.timedelta(days=test_decimal),
+                    "test_decimal": test_decimal,
+                }
+            )
 
+        self.assertEqual(self._undated_rows(hub), 1)
         self.assertEqual(
-            list(
-                hub.hub_value_date.order_by("value_date_copy").values_list(
-                    "value_date_copy", flat=True
-                )
-            ),
-            [IN_RANGE, None],
+            [(row.test_name, row.test_decimal) for row in repository.receive()],
+            [("Old", None)],
         )
 
 
@@ -161,6 +153,23 @@ class TestBackfillOfUndatedRows(LatestRowTestCase):
 
         self.assertEqual(self._undated_rows(), 1)
         self.assertEqual(self._rows(), [("Name", None, None)])
+
+    def test_all_hubs_are_filled_across_batches(self):
+        hubs = [self.hub, TestMontrekHubFactory(), TestMontrekHubFactory()]
+        TestHubValueDate.objects.all().delete()
+        for hub in hubs:
+            self.hub = hub
+            self._add_row(AFTER_RANGE)
+            self._add_row(IN_RANGE)
+
+        with patch.object(HubValueDateCopy, "BATCH_SIZE", 2):
+            self._migrate()
+
+        undated = TestHubValueDate.objects.filter(value_date_copy__isnull=True)
+        self.assertEqual(
+            sorted(undated.values_list("hub_id", flat=True)),
+            sorted(hub.pk for hub in hubs),
+        )
 
     def test_hub_without_any_row_is_left_alone(self):
         TestHubValueDate.objects.filter(hub=self.hub).delete()

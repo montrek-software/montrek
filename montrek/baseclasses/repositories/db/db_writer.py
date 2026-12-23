@@ -59,19 +59,24 @@ class DbWriter:
 
     def _stall_undated_rows(self):
         """Every hub has an undated row, which is its latest row if it has no
-        data at a date. New hubs saved with a value date only get one here."""
+        data at a date. Hubs saved with a value date only get one here."""
         model = self.db_staller.hub_value_date_class
+        new_rows = self.db_staller.get_hub_value_dates()[model]
+        hubs = {row.hub.pk: row.hub for row in new_rows}
         hubs_with_one = {
-            row.hub.pk
-            for row in self.db_staller.get_hub_value_dates()[model]
-            if row.value_date_list.value_date is None
+            row.hub.pk for row in new_rows if row.value_date_list.value_date is None
         }
-        hubs_without = [
-            hub
-            for hubs in self.db_staller.get_hubs().values()
-            for hub in hubs
-            if hub.pk not in hubs_with_one
-        ]
+        new_hubs = {
+            hub.pk for hubs in self.db_staller.get_hubs().values() for hub in hubs
+        }
+        existing_hubs = hubs.keys() - hubs_with_one - new_hubs
+        if existing_hubs:
+            hubs_with_one.update(
+                model.objects.filter(
+                    hub_id__in=existing_hubs, value_date_list__value_date__isnull=True
+                ).values_list("hub_id", flat=True)
+            )
+        hubs_without = [hub for pk, hub in hubs.items() if pk not in hubs_with_one]
         if not hubs_without:
             return
         undated = HubValueDateCopy.undated_value_date()
