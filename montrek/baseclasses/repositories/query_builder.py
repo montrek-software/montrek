@@ -194,7 +194,7 @@ class QueryBuilder:
         hubs = self.hub_class.objects.all()
         if self.hub_scope_pk is not None:
             hubs = hubs.filter(self._hub_scope_filter(field="pk"))
-        date_range = self._session_date_range() if apply_date_range else None
+        date_range = self.session_date_range() if apply_date_range else None
         return HubValueDateCopy.latest_rows(
             self.hub_value_date, hubs, reference_date, date_range
         )
@@ -204,7 +204,7 @@ class QueryBuilder:
             return Q(**{field: self.hub_scope_pk})
         return Q(**{f"{field}__in": list(self.hub_scope_pk or ())})
 
-    def _session_date_range(self) -> tuple[datetime.date, datetime.date] | None:
+    def session_date_range(self) -> tuple[datetime.date, datetime.date] | None:
         """The first and last value date of the session, None if no time series
         fields are annotated, which the range would apply to."""
         if not self.annotator.get_ts_satellite_classes():
@@ -214,7 +214,7 @@ class QueryBuilder:
         return cast(tuple[datetime.date, datetime.date], (start_date, end_date))
 
     def _filter_session_data(self, queryset: QuerySet) -> QuerySet:
-        date_range = self._session_date_range()
+        date_range = self.session_date_range()
         if date_range is None:
             return queryset
         start_date, end_date = date_range

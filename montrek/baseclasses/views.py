@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING, Any, Protocol
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import PermissionRequiredMixin
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.http import (
+    Http404,
     HttpResponse,
     HttpResponseBadRequest,
     HttpResponseRedirect,
@@ -720,8 +721,13 @@ class MontrekDetailView(
         return context
 
     def get(self, request, *args, **kwargs):
-        if self.is_hub_based:
-            kwargs = self._set_hub_value_date_pk(kwargs)
+        try:
+            if self.is_hub_based:
+                kwargs = self._set_hub_value_date_pk(kwargs)
+            else:
+                self._set_object_of_row_pk()
+        except ObjectDoesNotExist as error:
+            raise Http404 from error
         request_get = self.request.GET
         if request_get.get("gen_pdf") == "true":
             return self.list_to_pdf()
@@ -762,20 +768,24 @@ class MontrekDetailView(
         self.show_messages()
         return response
 
+    def _set_object_of_row_pk(self) -> None:
+        # A details manager looks the row of the pk up itself. get_object()
+        # would look for the exact pk, and miss a row superseded by another.
+        manager = self.manager
+        if isinstance(manager, MontrekDetailsManagerBase):
+            self._prefetched_object = manager.object_query
+
     def _set_hub_value_date_pk(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         # Expose the requested hub pk to the repository so hub-scoped
         # repositories can anchor value date selection to this hub instead of
         # a globally computed date.
         hub_pk = kwargs["pk"]
         self.session_data["hub_pk"] = hub_pk
-        repository = self.manager_class.repository_class(dict(self.session_data))
-        # The URL pk is a hub pk of this repository's own hub class, so the
-        # queryset (and its queryset-aware annotation builders) can be scoped
-        # to that hub before the query is built.
-        repository.set_hub_scope(hub_pk)
         # Keep the fetched row so the manager and get_object() can reuse it
         # instead of re-running the (potentially expensive) annotated query.
-        self._prefetched_object = repository.receive().get(hub_entity_id=hub_pk)
+        self._prefetched_object = self.manager_class.get_object_from_hub_pk(
+            self.session_data, hub_pk
+        )
         hub_value_date_pk = self._prefetched_object.pk
         kwargs["pk"] = hub_value_date_pk
         self.kwargs["pk"] = hub_value_date_pk
